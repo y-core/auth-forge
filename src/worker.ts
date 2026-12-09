@@ -11,17 +11,19 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 import { devWiring } from "#app/relax";
 
 import { configStore, monitorAccess, resolveCsrfRing, securityHeaders } from "./app/config";
-import { registerMiddleware } from "./app/middleware";
+import { createEmailChangeConfirmGuards, registerMiddleware } from "./app/middleware";
 import type { AppEnv, AppLogChannels } from "./app/types";
 import { createAuthHost } from "./auth/app/auth";
+import { createEmailChangeConfirmController } from "./controllers/email-change-confirm";
 import { routes } from "./routes";
+import { createDocumentShell } from "./views/shell";
 
 const productionChannels: AppLogChannels = () => [createConsoleChannel()];
 
 /** Builds the Forge app and the back channel's service against the given CSP, widened by whatever `#app/relax` resolves to, logging to `logChannels`. */
 export function createWorker(security: SecurityHeadersOptions, logChannels: AppLogChannels = productionChannels) {
   const wiring = devWiring();
-  const authHost = createAuthHost(wiring, logChannels);
+  const authHost = createAuthHost(wiring, logChannels, routes.emailChangeConfirm.href());
   const health = createHealthChecks<AppEnv>([
     {
       // Resolving the `APP_KEY` ring proves both slots are set, distinct and importable, which every form post needs.
@@ -33,10 +35,25 @@ export function createWorker(security: SecurityHeadersOptions, logChannels: AppL
   ]);
   const app = createApp<AppEnv>({
     config: configStore,
+    shell: createDocumentShell({ stylesheet: assets.path("css/main.css"), script: assets.path("js/main.js") }),
     onError: createErrorPage<AppEnv>({ stylesheetHref: assets.path("css/main.css"), homeHref: routes.health.href() }),
   });
-  registerMiddleware(app, mergeSecurityHeaders(security, wiring.csp), logChannels, authHost.contributions);
-  app.map(routes, createController(routes, { actions: { health: serveLiveness, healthDeep: health.handler({ access: monitorAccess }) } }));
+  registerMiddleware(app, mergeSecurityHeaders(security, wiring.csp), logChannels, [
+    ...authHost.contributions,
+    createEmailChangeConfirmGuards(routes.emailChangeConfirm.href()),
+  ]);
+  const emailChange = createEmailChangeConfirmController(authHost.services);
+  app.map(
+    routes,
+    createController(routes, {
+      actions: {
+        health: serveLiveness,
+        healthDeep: health.handler({ access: monitorAccess }),
+        emailChangeConfirm: emailChange.show,
+        emailChangeConfirmSubmit: emailChange.submit,
+      },
+    }),
+  );
   authHost.register(app);
   wiring.mount?.(app);
   applyAssets(app);

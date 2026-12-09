@@ -52,11 +52,14 @@ period are set in `wrangler.jsonc`'s `ratelimits`, and this document repeats nei
 
 | Binding | Groups | Routes |
 | --- | --- | --- |
-| `AUTH_LIMITER` | `auth` in `createAuthGuards`, inherited by `auth.verify`, `auth.verify.ceremony`, `auth.enroll` and `auth.enroll.ceremony` | Sign-in, sign-up, sign-out, verification, enrollment and unlock, under `registerAuth` |
+| `AUTH_LIMITER` | `auth` in `createAuthGuards`, inherited by `auth.verify`, `auth.verify.ceremony`, `auth.enroll` and `auth.enroll.ceremony`; the email-change confirmation group in `src/app/middleware.ts` | Sign-in, sign-up, sign-out, verification, enrollment and unlock, under `registerAuth`, and the email-change confirmation in `src/routes.ts` |
 | `FRONT_LIMITER` | `account` in `createAuthGuards`, inherited by `account.passkeyCeremony`; the front channel, in `createAuthIssuerGuards` | The account pages under `registerAccount`, and `/authorize` and the `/signout` pair under `registerAuthIssuer` |
 | `ADMIN_LIMITER` | `admin` in `createAuthGuards`, inherited by `admin.users` and `admin.elevate`; `createAuthIssuerAdminGuards` | User management and elevation under `registerAdmin`, and the clients and grants pages under `registerAuthIssuerAdmin` |
 
 **When the approval prompt is mounted, it shall spend `AUTH_LIMITER`.** The prompt takes a guessable code, as the sign-in forms do.
+
+**The email-change confirmation shall spend `AUTH_LIMITER`.** Its link carries a token a caller could grind, and its approving `POST` sends mail, as
+the sign-in forms do.
 
 **A limit counts per client IP and per route, not per group.** Every policy, for a keyed group and an issuer group alike, carries forge's
 `deriveRouteKeySuffix`, so each route pattern spends a budget of its own. A group with no policy inherits its nearest keyed ancestor's, keyed

@@ -12,8 +12,8 @@ import pkg from "../package.json" with { type: "json" };
 
 const ROOT = resolveAppRoot();
 
-const CLIENT_DIRS: string[] = [];
-const SERVER_DIRS = ["src/app", "src/controllers", "src/views", "src/auth/app", "src/notify/services", "src/brand/views"];
+const CLIENT_DIRS = ["src/client"];
+const SERVER_DIRS = ["src/app", "src/controllers", "src/views", "src/auth/app", "src/notify/services"];
 
 export default defineStepsConfig({
   tiers: mergeTiers(
@@ -35,13 +35,7 @@ export default defineStepsConfig({
         // `"unroutable"` demands the values that keep this Worker off the public internet until
         // `docs/AUTH_HOST.md` decides the production hostname; opening a route relaxes this in the same commit.
         exposure: { require: "unroutable" },
-        // The client-boundary row `serverDirs` adds scans `clientDirs` and refuses an empty scan, so it waits for the first client directory.
-        ssrBoundary: {
-          clientDirs: CLIENT_DIRS,
-          ...(CLIENT_DIRS.length > 0 ? { serverDirs: SERVER_DIRS } : {}),
-          sources: ["src"],
-          entryPoints: ["main.ts"],
-        },
+        ssrBoundary: { clientDirs: CLIENT_DIRS, serverDirs: SERVER_DIRS, sources: ["src"], entryPoints: ["main.ts"] },
         db: true,
         warden: true,
         browser: true,

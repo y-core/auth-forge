@@ -1,10 +1,10 @@
 import { applyMiddlewareChain } from "@y-core/forge/app";
 import type { Forge, MiddlewareContribution } from "@y-core/forge/app";
 import { defineLogRedaction } from "@y-core/forge/logging";
-import { createCors, requestIdCtx } from "@y-core/forge/security";
+import { createCors, requestIdCtx, requireFormContentType } from "@y-core/forge/security";
 import type { SecurityHeadersOptions } from "@y-core/forge/security";
 
-import { configStore, resolveCsrfRing } from "./config";
+import { authLimit, configStore, originPolicy, resolveCsrfRing } from "./config";
 import { RATELIMITS } from "./env.schema";
 import type { AppCsrfScope, AppEnv, AppLogChannels } from "./types";
 
@@ -45,4 +45,8 @@ export function registerMiddleware(
   });
   // After the chain, so a preflight meets the groups' origin check and limit first (`UPGRADING.md` §6a).
   app.use("/api/*", createCors<AppEnv>({ origins: (env) => configStore.get(env).site.url.allowedOrigins }));
+}
+
+export function createEmailChangeConfirmGuards(path: string): MiddlewareContribution<AppEnv> {
+  return { guards: [{ paths: [path], shape: [requireFormContentType()], origin: originPolicy, rateLimit: authLimit, csrfCovers: [path] }] };
 }

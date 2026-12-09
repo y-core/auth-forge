@@ -1,3 +1,4 @@
+import { CoreIcon } from "@assets";
 import type { Forge, MiddlewareContribution } from "@y-core/forge/app";
 import type { AuthSecondFactorRequirement } from "@y-core/forge/auth";
 import {
@@ -26,7 +27,7 @@ import {
   registerAuth,
   resolveAuth,
 } from "@y-core/forge/auth/web";
-import type { AuthSecondFactorOffers, AuthWebOptions } from "@y-core/forge/auth/web";
+import type { AuthRequestServicesResolver, AuthSecondFactorOffers, AuthWebOptions } from "@y-core/forge/auth/web";
 import type { AppContext } from "@y-core/forge/context";
 import { createAnonymousSession } from "@y-core/forge/session";
 import { createD1Client } from "@y-core/forge/storage/db";
@@ -42,6 +43,7 @@ export interface AuthHost {
   /** Mounts the auth, account, admin, issuer and issuer-admin routes, after the app's own. */
   readonly register: (app: Forge<AppEnv>) => void;
   readonly backChannel: AuthBackChannelService<AppEnv>;
+  readonly services: AuthRequestServicesResolver<AppEnv>;
 }
 
 const authMap = defineAuthRoutes("/auth");
@@ -50,7 +52,6 @@ const adminMap = defineAdminRoutes("/admin");
 const issuerMap = defineAuthIssuerRoutes("/");
 const issuerAdminMap = defineAuthIssuerAdminRoutes("/admin");
 const paths = { auth: createAuthPaths(authMap), account: createAuthPaths(accountMap), admin: createAuthPaths(adminMap) };
-const EMAIL_CHANGE_CONFIRM_PATH = "/auth/email-change/confirm";
 
 // The authenticator app comes first: forge owes the offers in the order they are written.
 function secondFactorOffers(passkey: AuthSecondFactorRequirement | null): AuthSecondFactorOffers<AppEnv> {
@@ -74,8 +75,8 @@ function issuerStores(c: AppContext<AppEnv>): AuthIssuerStores & AuthIssuerAdmin
   return { clients: createAuthClientStore(db), grants: createAuthClientGrantStore(db), codes: createAuthCodeStore(db) };
 }
 
-/** Builds the auth host over the build's mail transport and passkey offer, logging to `logChannels`. */
-export function createAuthHost(wiring: Pick<DevWiring, "mail" | "passkey">, logChannels: AppLogChannels): AuthHost {
+/** Builds the auth host over the build's mail transport and passkey offer, logging to `logChannels` and mailing links to `confirmPath`. */
+export function createAuthHost(wiring: Pick<DevWiring, "mail" | "passkey">, logChannels: AppLogChannels, confirmPath: string): AuthHost {
   const resolveServices = createAuthRequestServices<AppEnv>({
     auth: { ring: resolveAuthRing },
     db: (c) => createD1Client(c.env.DB),
@@ -84,11 +85,11 @@ export function createAuthHost(wiring: Pick<DevWiring, "mail" | "passkey">, logC
       return createAuthNotifier(wiring.mail(channels, configStore.get(c.env).mail), channels);
     },
     defer: (c) => (work) => c.executionCtx.waitUntil(work),
-    confirmUrl: (c, token) => `${configStore.get(c.env).site.url.origin}${EMAIL_CHANGE_CONFIRM_PATH}?token=${encodeURIComponent(token)}`,
+    confirmUrl: (c, token) => `${configStore.get(c.env).site.url.origin}${confirmPath}?token=${encodeURIComponent(token)}`,
     unlockUrl: (c, token) => `${configStore.get(c.env).site.url.origin}${paths.auth.unlock({ token })}`,
     secondFactors: secondFactorOffers(wiring.passkey),
   });
-  const options: AuthWebOptions<AppEnv> = { resolveServices, paths, icon: () => null, settledPath: paths.account.factors(), turnstile: {} };
+  const options: AuthWebOptions<AppEnv> = { resolveServices, paths, icon: CoreIcon, settledPath: paths.account.factors(), turnstile: {} };
   const identity = { services: resolveServices, signinPath: paths.auth.signin() };
   const enrollment = {
     factors: async (c: AppContext<AppEnv>) => (await resolveServices(c)).factors,
@@ -129,5 +130,6 @@ export function createAuthHost(wiring: Pick<DevWiring, "mail" | "passkey">, logC
       registerAuthIssuerAdmin(app, issuerAdminMap, { auth: options, stores: issuerStores });
     },
     backChannel: createAuthBackChannelService<AppEnv>({ db: (env) => createD1Client(env.DB), services: resolveServices }),
+    services: resolveServices,
   };
 }

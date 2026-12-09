@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
-import { readAttribute } from "@y-core/forge/testing";
+import { assets } from "@assets";
+import { findElement, findElements, readAttribute, readAttributeValues } from "@y-core/forge/testing";
 
 import type { AppEnv } from "../../src/app/types";
 import { app } from "./app";
@@ -46,6 +47,21 @@ describe("auth host mount", () => {
     expect(readAttribute(html, "action", 'data-slot="form"')).toBe("/auth/signin");
     expect(readAttribute(html, "method", 'data-slot="form"')).toBe("post");
     expect(readAttribute(html, "type", 'name="email"')).toBe("email");
+  });
+
+  it("renders the sign-in page in the document shell, linking the built stylesheet, script and sprite", async () => {
+    const response = await get("/auth/signin", createAuthEnv());
+
+    const html = await response.text();
+    expect(response.status).toBe(200);
+    expect(readAttributeValues(html, "href", 'rel="stylesheet"')).toEqual([assets.path("css/main.css")]);
+    expect(readAttributeValues(html, "src", 'type="module"')).toEqual([assets.path("js/main.js")]);
+    expect(findElements(html, "div", 'data-slot="announcer"')).toEqual([
+      '<div data-slot="announcer" data-scope="announcer" class="sr-only"><div data-slot="announcer-polite" aria-live="polite"></div><div data-slot="announcer-assertive" aria-live="assertive"></div></div>',
+    ]);
+    expect(readAttribute(findElement(findElement(html, "div", 'data-slot="card-footer"'), "use"), "href")).toBe(
+      `${assets.path("svg/sprite.svg")}#icon-mail`,
+    );
   });
 
   it("redirects an unsigned GET /authorize to sign-in, carrying the whole authorize URL as next", async () => {
