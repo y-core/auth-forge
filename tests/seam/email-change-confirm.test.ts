@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
 import { ok } from "@y-core/forge/result";
+import { createSession, sessionCtx } from "@y-core/forge/session";
 import { captureLogs, collectExecutionContext, createFakeAuthD1, createTestContext, findElement, readAttribute } from "@y-core/forge/testing";
 import { openBunD1 } from "@y-core/forge/testing/d1/bun";
 import type { TestD1 } from "@y-core/forge/testing/d1/bun";
@@ -105,13 +106,14 @@ async function requestChange(env: AppEnv, userId: string, email: string, at = Da
           return Promise.resolve(ok());
         },
       }),
-      passkey: null,
+      passkeyRpId: () => "example.com",
     },
     quietChannels,
     routes.emailChangeConfirm.href(),
   );
   const collected = collectExecutionContext();
   const c = createTestContext<AppEnv>(new Request(SITE_ORIGIN), { env, executionCtx: collected.executionCtx });
+  sessionCtx.set(c, createSession());
   const requested = await (await host.services(c as never)).emailChange.request(userId, email, at);
   expect(requested.ok).toBe(true);
   await collected.drain();

@@ -7,12 +7,11 @@ import { BaseUrlConfigSchema, createSharedSecretCheck, deriveRouteKeySuffix, NON
 import { v } from "@y-core/forge/validation";
 
 import type { RATELIMITS } from "./env.schema";
-import { secret } from "./secrets";
+import secrets, { secret } from "./secrets";
 import type { AppEnv } from "./types";
 
-// The devbox origin until `docs/AUTH_HOST.md` decides the production hostname.
 /** The canonical production origin, and the fallback when the environment's `SITE_ORIGIN` is unset. */
-export const SITE_ORIGIN = "https://auth-forge.devbox.test:8443";
+export const SITE_ORIGIN = "https://auth-forge.com";
 
 // Adding a key here is a regression rather than hardening: `styleSrc`, `fontSrc`, COOP, CORP and
 // HSTS are forge's defaults already, and naming a `permissionsPolicy` feature *enables* it.
@@ -28,6 +27,10 @@ const authKey = secret("AUTH_KEY");
 const healthSecret = secret("HEALTH_SECRET");
 const emailApiKey = secret("EMAIL_API_KEY");
 
+// `docs/AUTH_HOST.md` §4: an unset or empty code closes only the claim, so it is read as a plain env var rather than a `secret()`, whose
+// resolution refuses `""` and would fail every config read. A present code is still held to its declared schema.
+const approvalCodeSchema = v.optional(v.union([v.literal(""), secrets.definitions.ADMIN_APPROVAL_CODE.schema]));
+
 export const AppConfigSchema = v.object({
   site: v.object({
     // Never default this to a placeholder host: `allowedOrigins` derives from it, so the wrong one
@@ -39,7 +42,7 @@ export const AppConfigSchema = v.object({
     ),
     name: v.pipe(v.string(), v.minLength(1)),
   }),
-  security: v.object({ appKey: appKey.schema, authKey: authKey.schema, healthSecret: healthSecret.schema }),
+  security: v.object({ appKey: appKey.schema, authKey: authKey.schema, healthSecret: healthSecret.schema, approvalCode: approvalCodeSchema }),
   mail: v.object({
     apiKey: emailApiKey.schema,
     apiUrl: v.pipe(v.string(), v.url()),
@@ -50,7 +53,7 @@ export const AppConfigSchema = v.object({
 
 export const appConfig = {
   site: { url: createEnvRef("SITE_ORIGIN"), indexable: createEnvRef("SITE_INDEXABLE"), name: "Fleet sign-in" },
-  security: { appKey, authKey, healthSecret },
+  security: { appKey, authKey, healthSecret, approvalCode: createEnvRef("ADMIN_APPROVAL_CODE") },
   mail: { apiKey: emailApiKey, apiUrl: "https://api.mailchannels.net/tx/v1/send", from: createEnvRef("EMAIL_FROM"), senderName: "Fleet sign-in" },
 };
 

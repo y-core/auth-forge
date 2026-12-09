@@ -3,12 +3,15 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { assets } from "@assets";
 import { createAuthClientGrantStore, createAuthClientStore } from "@y-core/forge/auth/issuer";
 import { createD1Client } from "@y-core/forge/storage/db";
-import { findElement, findElements, readAttribute, readAttributeValues } from "@y-core/forge/testing";
+import { captureLogs, findElement, findElements, readAttribute, readAttributeValues } from "@y-core/forge/testing";
 import { openBunD1 } from "@y-core/forge/testing/d1/bun";
 import type { TestD1 } from "@y-core/forge/testing/d1/bun";
 import { deriveTotpCodes } from "@y-core/forge/testing/totp";
 
+import { securityHeaders } from "../../src/app/config";
+import FIXTURES from "../../src/app/secrets.fixtures";
 import type { AppEnv } from "../../src/app/types";
+import { createWorker } from "../../src/worker";
 import { app } from "./app";
 import { CLIENT_IP, SITE_ORIGIN, createAuthEnv, createLimiters, createMinimumEnv } from "./bindings";
 
@@ -121,6 +124,7 @@ describe("auth host rate limits", () => {
   it.each([
     ["AUTH_LIMITER", "/auth/signin"],
     ["AUTH_LIMITER", "/auth/verify"],
+    ["AUTH_LIMITER", "/auth/approve"],
     ["FRONT_LIMITER", "/account/factors"],
     ["FRONT_LIMITER", AUTHORIZE],
     ["ADMIN_LIMITER", "/admin/users"],
@@ -219,12 +223,18 @@ function formBody(html: string): URLSearchParams {
   return body;
 }
 
-// One same-origin browser on the site's own origin, keeping its session cookie across requests.
-function openBrowser(env: AppEnv) {
+// One same-origin browser on the site's own origin, keeping its session cookie across requests; `override` replaces a header it sends.
+function openBrowser(env: AppEnv, target: typeof app = app) {
   let cookie = "";
-  async function send(path: string, init: RequestInit = {}): Promise<Response> {
-    const headers = { "CF-Connecting-IP": CLIENT_IP, Origin: SITE_ORIGIN, "Sec-Fetch-Site": "same-origin", ...(cookie === "" ? {} : { cookie }) };
-    const res = await app.request(`${SITE_ORIGIN}${path}`, { ...init, headers }, env);
+  async function send(path: string, init: RequestInit = {}, override: Record<string, string> = {}): Promise<Response> {
+    const headers = {
+      "CF-Connecting-IP": CLIENT_IP,
+      Origin: SITE_ORIGIN,
+      "Sec-Fetch-Site": "same-origin",
+      ...(cookie === "" ? {} : { cookie }),
+      ...override,
+    };
+    const res = await target.request(`${SITE_ORIGIN}${path}`, { ...init, headers }, env);
     const set = res.headers.getSetCookie().find((line) => line.startsWith("__Host-session="));
     if (set !== undefined) cookie = set.split(";")[0] ?? cookie;
     return res;
@@ -234,7 +244,11 @@ function openBrowser(env: AppEnv) {
     expect(res.status).toBe(200);
     return formBody(await res.text());
   }
-  return { send, openForm, submit: (path: string, body: URLSearchParams) => send(path, { method: "POST", body }) };
+  return {
+    send,
+    openForm,
+    submit: (path: string, body: URLSearchParams, override: Record<string, string> = {}) => send(path, { method: "POST", body }, override),
+  };
 }
 
 type Browser = ReturnType<typeof openBrowser>;
@@ -309,6 +323,247 @@ describe("Turnstile on the sign-in form", () => {
     expect(fieldErrorsOf(await res.text())).toEqual([CHALLENGE_REFUSED]);
     expect(siteverified.map((asked) => asked.response)).toEqual([token]);
     expect(sent).toEqual([]);
+  });
+});
+
+const APPROVE = "/auth/approve?next=%2Fadmin%2Felevate";
+
+// A 64-hex code of the configured code's shape that is not the configured code.
+const WRONG_APPROVAL_CODE = "0".repeat(64);
+
+// Forge's approval prompt takes no icon, so its refusal carries none of the sign-in forms' alert glyph.
+const APPROVAL_REFUSED =
+  `<p data-slot="field-error" class="text-sm font-normal text-destructive-text" id="field-code-error">` + "Approval failed. Please try again.</p>";
+
+async function approvalForm(browser: Browser, code: string, token: string | null): Promise<URLSearchParams> {
+  const body = await browser.openForm(APPROVE);
+  body.set("code", code);
+  if (token !== null) body.set("cf-turnstile-response", token);
+  return body;
+}
+
+describe("administrator approval prompt", () => {
+  beforeAll(async () => {
+    db = await openBunD1();
+  });
+
+  afterAll(() => db.dispose());
+
+  beforeEach(async () => {
+    await db.reset();
+    stubNetwork();
+  });
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    expect(unexpected).toEqual([]);
+  });
+
+  it("serves GET /auth/approve with a form posting back to itself, carrying next", async () => {
+    const res = await openBrowser(sqliteEnv()).send(APPROVE);
+
+    expect(res.status).toBe(200);
+    expect(readAttribute(findElement(await res.text(), "form"), "action")).toBe("/auth/approve?next=%2Fadmin%2Felevate");
+  });
+
+  it("redirects a POST carrying the configured code and a token solved for the approval action to next, verifying the token once", async () => {
+    const browser = openBrowser(sqliteEnv());
+    const token = solvedToken("approval");
+
+    const res = await browser.submit(APPROVE, await approvalForm(browser, FIXTURES.ADMIN_APPROVAL_CODE, token));
+
+    expect(res.status).toBe(303);
+    expect(res.headers.get("location")).toBe("/admin/elevate");
+    expect(siteverified).toEqual([{ secret: TURNSTILE_SECRET, response: token, remoteip: CLIENT_IP }]);
+  });
+
+  it("refuses a POST carrying a different 64-hex code with 422 and the approval refusal", async () => {
+    const browser = openBrowser(sqliteEnv());
+    const token = solvedToken("approval");
+
+    const res = await browser.submit(APPROVE, await approvalForm(browser, WRONG_APPROVAL_CODE, token));
+
+    expect(res.status).toBe(422);
+    expect(fieldErrorsOf(await res.text())).toEqual([APPROVAL_REFUSED]);
+    expect(siteverified.map((asked) => asked.response)).toEqual([token]);
+  });
+
+  it("refuses a POST carrying the configured code but no Turnstile token with 422, never asking siteverify", async () => {
+    const browser = openBrowser(sqliteEnv());
+
+    const res = await browser.submit(APPROVE, await approvalForm(browser, FIXTURES.ADMIN_APPROVAL_CODE, null));
+
+    expect(res.status).toBe(422);
+    expect(fieldErrorsOf(await res.text())).toEqual([APPROVAL_REFUSED]);
+    expect(siteverified).toEqual([]);
+  });
+
+  it("refuses a POST carrying the configured code and a token solved for the sign-in action with 422", async () => {
+    const browser = openBrowser(sqliteEnv());
+    const token = solvedToken("auth-signin");
+
+    const res = await browser.submit(APPROVE, await approvalForm(browser, FIXTURES.ADMIN_APPROVAL_CODE, token));
+
+    expect(res.status).toBe(422);
+    expect(fieldErrorsOf(await res.text())).toEqual([APPROVAL_REFUSED]);
+    expect(siteverified.map((asked) => asked.response)).toEqual([token]);
+  });
+
+  it("refuses a cross-origin POST carrying the configured code with 403, never asking siteverify", async () => {
+    const browser = openBrowser(sqliteEnv());
+    const body = await approvalForm(browser, FIXTURES.ADMIN_APPROVAL_CODE, solvedToken("approval"));
+
+    const res = await browser.submit(APPROVE, body, { Origin: "https://evil.example" });
+
+    expect(res.status).toBe(403);
+    expect(await res.text()).toBe("Forbidden");
+    expect(siteverified).toEqual([]);
+  });
+
+  it("refuses a POST carrying the configured code but no CSRF token with 403, never asking siteverify", async () => {
+    const browser = openBrowser(sqliteEnv());
+    const body = await approvalForm(browser, FIXTURES.ADMIN_APPROVAL_CODE, solvedToken("approval"));
+    body.delete("_csrf");
+
+    const res = await browser.submit(APPROVE, body);
+
+    expect(res.status).toBe(403);
+    expect(await res.text()).toBe("Forbidden");
+    expect(siteverified).toEqual([]);
+  });
+
+  it("answers the 11th GET /auth/approve from one client with 429", async () => {
+    const env = sqliteEnv();
+    const statuses: number[] = [];
+    let last: Response | undefined;
+    for (let attempt = 0; attempt < 11; attempt += 1) {
+      last = await get(APPROVE, env);
+      statuses.push(last.status);
+    }
+
+    expect(statuses).toEqual([200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 429]);
+    expect(last?.headers.get("retry-after")).toBe("60");
+    expect(await last?.text()).toBe("Too many requests. Please try again later.");
+  });
+
+  it("logs a refused code as auth.approval.refused, and neither the refused nor the configured code reaches the log", async () => {
+    const capture = captureLogs();
+    const browser = openBrowser(sqliteEnv(), createWorker(securityHeaders, () => [capture.channel]).app);
+
+    const refused = await browser.submit(APPROVE, await approvalForm(browser, WRONG_APPROVAL_CODE, solvedToken("approval")));
+    const approved = await browser.submit(APPROVE, await approvalForm(browser, FIXTURES.ADMIN_APPROVAL_CODE, solvedToken("approval")));
+
+    expect([refused.status, approved.status]).toEqual([422, 303]);
+    expect(capture.records.map((record) => record.message)).toContain("auth.approval.refused");
+    const logged = JSON.stringify(capture.records);
+    expect(logged).not.toContain(WRONG_APPROVAL_CODE);
+    expect(logged).not.toContain(FIXTURES.ADMIN_APPROVAL_CODE);
+  });
+});
+
+const ELEVATE = "/admin/elevate";
+
+function withApprovalCode(code: string | undefined): AppEnv {
+  const { ADMIN_APPROVAL_CODE: _configured, ...env } = sqliteEnv();
+  // `AppEnv` declares the secret required, so the unset case has to drop it from the type as well as the value.
+  return code === undefined ? (env as AppEnv) : { ...env, ADMIN_APPROVAL_CODE: code };
+}
+
+const CLOSED_CODES = [
+  ["unset", undefined],
+  ["empty", ""],
+] as const;
+
+describe("administrator approval with no code configured", () => {
+  beforeAll(async () => {
+    db = await openBunD1();
+  });
+
+  afterAll(() => db.dispose());
+
+  beforeEach(async () => {
+    await db.reset();
+    await seedAda();
+    stubNetwork();
+  });
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    expect(unexpected).toEqual([]);
+  });
+
+  it("sends a signed-in, enrolled and stepped-up GET /admin/elevate to the approval prompt while the code is configured", async () => {
+    const browser = openBrowser(withApprovalCode(FIXTURES.ADMIN_APPROVAL_CODE));
+    await signIn(browser);
+
+    const res = await browser.send(ELEVATE);
+
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe("/auth/approve?next=%2Fadmin%2Felevate");
+  });
+
+  it.each(CLOSED_CODES)("answers a signed-in, enrolled and stepped-up GET /admin/elevate with 404 when the code is %s", async (_label, code) => {
+    const browser = openBrowser(withApprovalCode(code));
+    await signIn(browser);
+
+    const res = await browser.send(ELEVATE);
+
+    expect(res.status).toBe(404);
+    expect(await res.text()).toBe("Not Found");
+  });
+
+  it.each(CLOSED_CODES)("redirects an anonymous GET /admin/elevate to sign-in with next naming it when the code is %s", async (_label, code) => {
+    const res = await openBrowser(withApprovalCode(code)).send(ELEVATE);
+
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe("/auth/signin?next=%2Fadmin%2Felevate");
+  });
+
+  it.each(CLOSED_CODES)("still serves GET /auth/signin when the code is %s", async (_label, code) => {
+    const res = await openBrowser(withApprovalCode(code)).send("/auth/signin");
+
+    expect(res.status).toBe(200);
+    expect(readAttribute(await res.text(), "action", 'data-slot="form"')).toBe("/auth/signin");
+  });
+
+  it.each(CLOSED_CODES)("answers GET /auth/approve with 404 when the code is %s", async (_label, code) => {
+    const res = await openBrowser(withApprovalCode(code)).send(APPROVE);
+
+    expect(res.status).toBe(404);
+    expect(await res.text()).toBe("Not Found");
+  });
+});
+
+describe("administrator approval code length", () => {
+  beforeAll(async () => {
+    db = await openBunD1();
+  });
+
+  afterAll(() => db.dispose());
+
+  beforeEach(async () => {
+    await db.reset();
+    stubNetwork();
+  });
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    expect(unexpected).toEqual([]);
+  });
+
+  it("serves GET /auth/approve with a 32-character code, the shortest the secret's declaration accepts", async () => {
+    const res = await openBrowser(withApprovalCode("a".repeat(32))).send(APPROVE);
+
+    expect(res.status).toBe(200);
+  });
+
+  it("fails GET /auth/signin closed with the error page's 500 when the code is a non-empty 31 characters", async () => {
+    const res = await openBrowser(withApprovalCode("a".repeat(31))).send("/auth/signin");
+
+    const html = await res.text();
+    expect(res.status).toBe(500);
+    expect(findElement(html, "h1")).toBe('<h1 class="mb-4 text-xl font-semibold">Something went wrong</h1>');
+    expect(findElement(findElement(html, "div", "data-announce-failure"), "p")).toBe("<p>An unexpected error occurred.</p>");
   });
 });
 
@@ -436,6 +691,42 @@ describe("auth host security headers", () => {
       params: ["code", "state", "iss"],
     });
     expect(securityHeadersOf(res)).toEqual(EXPECTED_HEADERS);
+  });
+});
+
+describe("passkey offer", () => {
+  beforeAll(async () => {
+    db = await openBunD1();
+  });
+
+  afterAll(() => db.dispose());
+
+  beforeEach(async () => {
+    await db.reset();
+    await seedAda();
+    stubNetwork();
+  });
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    expect(unexpected).toEqual([]);
+  });
+
+  it("begins a passkey registration bound to RP ID auth-forge.com, whatever origin the deployment is served on", async () => {
+    const browser = openBrowser(sqliteEnv());
+    await signIn(browser);
+    const page = await browser.send("/account/passkeys/new");
+    expect(page.status).toBe(200);
+    const token = readAttribute(findElement(await page.text(), "div", 'data-scope="passkey"'), "data-passkey-options-token");
+
+    const res = await browser.send(
+      "/account/passkeys/register/begin",
+      { method: "POST", body: "{}" },
+      { "Content-Type": "application/json", "X-CSRF-Token": token },
+    );
+
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { rp: unknown }).rp).toEqual({ id: "auth-forge.com", name: "Fleet sign-in" });
   });
 });
 

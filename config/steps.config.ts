@@ -33,7 +33,7 @@ export default defineStepsConfig({
         assetConfig: "config/assets.config.ts",
         workerConfig: "wrangler.jsonc",
         // `"unroutable"` demands the values that keep this Worker off the public internet until
-        // `docs/AUTH_HOST.md` decides the production hostname; opening a route relaxes this in the same commit.
+        // it is opened on its hostname (`docs/AUTH_HOST.md` §7); opening a route relaxes this in the same commit.
         exposure: { require: "unroutable" },
         ssrBoundary: { clientDirs: CLIENT_DIRS, serverDirs: SERVER_DIRS, sources: ["src"], entryPoints: ["main.ts"] },
         db: true,

@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it } from "bun:test";
 
-import { captureLogs } from "@y-core/forge/testing";
+import { captureLogs, createTestContext } from "@y-core/forge/testing";
 
 import { createDevWiring, devWiring } from "../../src/app/relax.dev";
+import type { AppEnv } from "../../src/app/types";
 import { createAuthNotifier } from "../../src/notify/services/auth-notifier";
 import type { MailChannelsConfig } from "../../src/notify/services/mail";
+import { CONFIG_ENV } from "../env";
 
 const CONFIG: MailChannelsConfig = {
   apiKey: "test-mail-api-key",
@@ -27,6 +29,10 @@ function recordFetches(): string[] {
 afterEach(() => {
   globalThis.fetch = realFetch;
 });
+
+function contextServing(origin: string) {
+  return createTestContext<AppEnv>(new Request(origin), { env: { ...CONFIG_ENV, SITE_ORIGIN: origin } as unknown as AppEnv });
+}
 
 describe("createDevWiring — mail", () => {
   it("delivers a sign-in code mail to the log channel, and to no provider", async () => {
@@ -57,15 +63,19 @@ describe("createDevWiring — mail", () => {
   });
 });
 
-describe("createDevWiring — passkey", () => {
-  it("offers passkey as an optional second factor", () => {
-    expect(createDevWiring().passkey).toBe("optional");
+describe("createDevWiring — passkey RP ID", () => {
+  it("is the hostname of the devbox origin forge cf dev serves, without its port", () => {
+    expect(createDevWiring().passkeyRpId(contextServing("https://auth-forge.devbox.test:8443"))).toBe("auth-forge.devbox.test");
+  });
+
+  it("is the bare address when forge cf dev serves on an IP origin", () => {
+    expect(createDevWiring().passkeyRpId(contextServing("https://127.0.0.1:8787"))).toBe("127.0.0.1");
   });
 });
 
 describe("devWiring — in a build nothing armed", () => {
-  it("offers no passkey", () => {
-    expect(devWiring().passkey).toBeNull();
+  it("pins the passkey RP ID to auth-forge.com, whatever origin it is served on", () => {
+    expect(devWiring().passkeyRpId(contextServing("https://auth-forge.devbox.test:8443"))).toBe("auth-forge.com");
   });
 
   it("answers the strict wiring, posting mail to MailChannels rather than logging it", async () => {

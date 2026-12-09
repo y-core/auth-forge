@@ -1,7 +1,7 @@
 import { CoreIcon } from "@assets";
 import type { Forge, MiddlewareContribution } from "@y-core/forge/app";
 import { AUTH_SECOND_FACTORS, purgeAuthEphemera, purgeStaleTotpSecrets } from "@y-core/forge/auth";
-import type { AuthSecondFactorRequirement, TotpSecretPurgeOptions } from "@y-core/forge/auth";
+import type { TotpSecretPurgeOptions } from "@y-core/forge/auth";
 import {
   createAuthBackChannelService,
   createAuthClientGrantStore,
@@ -17,13 +17,15 @@ import {
   createAuthGuards,
   createAuthPaths,
   createAuthRequestServices,
+  defineApproval,
   listAuthEnrollmentPaths,
   registerAccount,
   registerAdmin,
+  registerApproval,
   registerAuth,
   resolveAuth,
 } from "@y-core/forge/auth/web";
-import type { AuthRequestServicesResolver, AuthSecondFactorOffers, AuthWebOptions } from "@y-core/forge/auth/web";
+import type { AuthRequestServicesResolver, AuthSecondFactorOffers, AuthTurnstileOptions, AuthWebOptions } from "@y-core/forge/auth/web";
 import type { AppContext } from "@y-core/forge/context";
 import { createLogger } from "@y-core/forge/logging";
 import { createAnonymousSession } from "@y-core/forge/session";
@@ -41,13 +43,13 @@ import {
 } from "../../app/config";
 import type { AppEnv, AppLogChannels, DevWiring } from "../../app/types";
 import { createAuthNotifier } from "../../notify/services/auth-notifier";
-import { accountMap, adminMap, authMap, issuerAdminMap, issuerMap } from "./routes";
+import { accountMap, adminMap, APPROVAL_PATH, authMap, issuerAdminMap, issuerMap } from "./routes";
 
 /** The auth host as the composition root mounts it: its chain contributions, its routes, the back channel's service and the scheduled purge. */
 export interface AuthHost {
   /** The session, `resolveAuth` and every guard group, passed to `registerMiddleware` in this order. */
   readonly contributions: readonly MiddlewareContribution<AppEnv>[];
-  /** Mounts the auth, account, admin, issuer and issuer-admin routes, after the app's own. */
+  /** Mounts the auth routes, the approval prompt, and the account, admin, issuer and issuer-admin routes, after the app's own. */
   readonly register: (app: Forge<AppEnv>) => void;
   readonly backChannel: AuthBackChannelService<AppEnv>;
   readonly services: AuthRequestServicesResolver<AppEnv>;
@@ -56,21 +58,18 @@ export interface AuthHost {
 }
 
 const paths = { auth: createAuthPaths(authMap), account: createAuthPaths(accountMap), admin: createAuthPaths(adminMap) };
+const turnstile: AuthTurnstileOptions<AppEnv> = {};
 
 // The authenticator app comes first: forge owes the offers in the order they are written.
-function secondFactorOffers(passkey: AuthSecondFactorRequirement | null): AuthSecondFactorOffers<AppEnv> {
+function secondFactorOffers(rpId: DevWiring["passkeyRpId"]): AuthSecondFactorOffers<AppEnv> {
   return {
     "totp-app": { issuer: (c) => configStore.get(c.env).site.name, requirement: "mandatory" },
-    ...(passkey === null
-      ? {}
-      : {
-          passkey: {
-            rpId: (c) => configStore.get(c.env).site.url.hostname,
-            rpName: (c) => configStore.get(c.env).site.name,
-            origin: (c) => configStore.get(c.env).site.url.origin,
-            requirement: passkey,
-          },
-        }),
+    passkey: {
+      rpId,
+      rpName: (c) => configStore.get(c.env).site.name,
+      origin: (c) => configStore.get(c.env).site.url.origin,
+      requirement: "optional",
+    },
   };
 }
 
@@ -100,9 +99,9 @@ function issuerStores(c: AppContext<AppEnv>): AuthIssuerStores & AuthIssuerAdmin
   return { clients: createAuthClientStore(db), grants: createAuthClientGrantStore(db), codes: createAuthCodeStore(db) };
 }
 
-/** Builds the auth host over the build's mail transport and passkey offer, logging to `logChannels` and mailing links to `confirmPath`. */
-export function createAuthHost(wiring: Pick<DevWiring, "mail" | "passkey">, logChannels: AppLogChannels, confirmPath: string): AuthHost {
-  const offers = secondFactorOffers(wiring.passkey);
+/** Builds the auth host over the build's mail transport and passkey RP ID, logging to `logChannels` and mailing links to `confirmPath`. */
+export function createAuthHost(wiring: Pick<DevWiring, "mail" | "passkeyRpId">, logChannels: AppLogChannels, confirmPath: string): AuthHost {
+  const offers = secondFactorOffers(wiring.passkeyRpId);
   const resolveServices = createAuthRequestServices<AppEnv>({
     auth: { ring: resolveAuthRing },
     db: (c) => createD1Client(c.env.DB),
@@ -115,7 +114,7 @@ export function createAuthHost(wiring: Pick<DevWiring, "mail" | "passkey">, logC
     unlockUrl: (c, token) => `${configStore.get(c.env).site.url.origin}${paths.auth.unlock({ token })}`,
     secondFactors: offers,
   });
-  const options: AuthWebOptions<AppEnv> = { resolveServices, paths, icon: CoreIcon, settledPath: paths.account.factors(), turnstile: {} };
+  const options: AuthWebOptions<AppEnv> = { resolveServices, paths, icon: CoreIcon, settledPath: paths.account.factors(), turnstile };
   const identity = { services: resolveServices, signinPath: paths.auth.signin() };
   const enrollment = {
     factors: async (c: AppContext<AppEnv>) => (await resolveServices(c)).factors,
@@ -123,6 +122,14 @@ export function createAuthHost(wiring: Pick<DevWiring, "mail" | "passkey">, logC
     stepUpPath: paths.auth.verify.show(),
     settledPath: paths.account.factors(),
   };
+  const approval = defineApproval<AppEnv>({
+    path: APPROVAL_PATH,
+    code: (c) => configStore.get(c.env).security.approvalCode,
+    origin: originPolicy,
+    rateLimit: authLimit,
+    ring: resolveCsrfRing,
+    turnstile,
+  });
   const contributions: readonly MiddlewareContribution<AppEnv>[] = [
     {
       session: createAnonymousSession<AppEnv>({ ring: resolveCsrfRing, storage: "cookie" }),
@@ -135,7 +142,9 @@ export function createAuthHost(wiring: Pick<DevWiring, "mail" | "passkey">, logC
       web: options,
       origin: originPolicy,
       rateLimit: { auth: authLimit, account: frontLimit, admin: adminLimit },
+      approval,
     }),
+    approval.contribution,
     createAuthIssuerGuards<AppEnv>({ routes: issuerMap, auth: identity, enrollment, web: options, origin: originPolicy, rateLimit: frontLimit }),
     createAuthIssuerAdminGuards<AppEnv>({
       routes: issuerAdminMap,
@@ -150,6 +159,7 @@ export function createAuthHost(wiring: Pick<DevWiring, "mail" | "passkey">, logC
     contributions,
     register: (app) => {
       registerAuth(app, authMap, options);
+      registerApproval(app, approval);
       registerAccount(app, accountMap, options);
       registerAdmin(app, adminMap, options);
       registerAuthIssuer(app, issuerMap, { auth: options, stores: issuerStores });

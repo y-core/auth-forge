@@ -36,9 +36,3 @@ describe("devWiring (strict) — mail", () => {
     expect(records).toEqual([]);
   });
 });
-
-describe("devWiring (strict) — passkey", () => {
-  it("offers no passkey", () => {
-    expect(devWiring().passkey).toBeNull();
-  });
-});

@@ -56,8 +56,8 @@ type package).
   goes to `/src/forge/src/auth`, filed in the forge ledger (`FORGE_CONSUMPTION.md` §3c). Here is composition only.
 - **The `AuthBackChannel` entrypoint has no `fetch` member** and exposes exactly the back-channel methods; HTTP goes through the default export.
 - **`forge cf gen env` types a service binding as `Fetcher`.** A relying app's `AUTH` binding is overridden to `AuthBackChannelBinding` in its `Env`.
-- **A passkey's RP ID is permanent.** Passkeys stay on the devbox origin until the production hostname is decided in `docs/AUTH_HOST.md`;
-  changing the RP ID later orphans every registered passkey.
+- **A passkey's RP ID is permanent.** It is `auth-forge.com`, pinned in the strict `#app/relax` wiring (`docs/AUTH_HOST.md` §7); changing it
+  orphans every registered passkey.
 - **Never log an email address, an OTP code, a token or a secret** (`BOUNDARIES.md` §4a) — including inside the notifier and the mail transports.
   The one carve-out is the armed dev build's logging mail transport (`src/notify/services/mail.log.dev.ts`): its log record is the delivery, so it
   writes the message; nothing else may (`docs/AUTH_HOST.md` §5).

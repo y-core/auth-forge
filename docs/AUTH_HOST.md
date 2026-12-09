@@ -22,10 +22,11 @@ description: "The auth host's local rulings: session storage, rate limits, the C
 - §1 Session data lives in the signed cookie: why there is no KV session store, and what the cookie costs
 - §2 Rate limits for each guard group: which limiter covers which routes, and why an absent one refuses
 - §3 CSP `form-action` posture for redirects: the directive forge fixes, and the redirect chains it puts at risk
-- §4 First administrator through the approval code: how the first admin is claimed, and what the secret leaves open
+- §4 First administrator through the approval code: how the first admin is claimed, and why the code stays set after the claim
 - §5 Logging excludes addresses, codes and secrets: the notifiers are held to the same rule as every other log, bar the armed dev build's mail log
 - §6 Hourly purge of expired auth rows: the cadence, where forge lists what the purge removes, and what it leaves
-- §7 Hostname and passkey RP ID: only the armed development build offers passkeys, and the settled paths name the account factors page
+- §7 Hostname and passkey RP ID: `auth-forge.com` is the production host and RP ID, every build offers passkeys, and the Worker stays
+  unroutable until opened
 
 ---
 
@@ -125,8 +126,14 @@ held to `SECURITY_HARDENING.md` §8.
 **An unset or empty secret closes the claim.** Forge then answers both elevation routes as it does with no approval at all: an anonymous visitor
 goes to sign-in, and a signed-in one gets `404` (`AUTH_MOUNTING.md` §3).
 
-**Whether the secret stays set after the first administrator exists is not decided.** While it stays set, anyone holding it can claim the role
-again if every administrator is gone. Retiring it means that only an administrator grants the role.
+**`ADMIN_APPROVAL_CODE` stays set after the first claim, and the claim it leaves open is an accepted risk.** While any administrator exists, forge
+refuses the claim whatever code is presented, so only an administrator grants the role. The code opens the claim again only once no administrator
+exists, and then anyone who holds it can claim the role.
+
+**The code stays set because neither way of retiring it holds today.** Deleting it breaks the deployment's declaration: `wrangler.jsonc` lists it
+in `secrets.required`, and `validate-secrets-config` holds that list to every secret `src/app/secrets.ts` declares.
+On the deployed Worker, `forge cf secret status --remote --check` then reports it missing. Setting it to the empty string is not open either,
+because `forge cf secret set` refuses an empty value and writes nothing.
 
 ## 5. Logging excludes addresses, codes and secrets
 
@@ -164,14 +171,21 @@ it.
 
 ## 7. Hostname and passkey RP ID
 
-**The auth host shall offer passkeys only in the armed development build, until the production hostname is decided.** `#app/relax` selects
-the passkey offer, at `optional`, only in that build, which serves the devbox origin. Every other build offers the authenticator app alone, with
-the recovery codes forge sets beside it (`AUTH_FLOWS.md` §9c). The offer set is fixed for each build. The origin is `SITE_ORIGIN` in
-`src/app/config.ts`, and the RP ID is its hostname (`AUTH_CENTRAL.md` §9).
+**The production hostname is `auth-forge.com`: the origin is `https://auth-forge.com`, and the passkey RP ID is `auth-forge.com`.**
+`SITE_ORIGIN` in `src/app/config.ts` is that origin.
 
-**The RP ID shall not change once a passkey exists**, because a change leaves every registered passkey unusable (`AUTH_CENTRAL.md` §9). Holding
-passkeys to the devbox origin means no production passkey exists for the decision to orphan.
+**The strict wiring of `#app/relax` pins the RP ID, so no environment value moves it.** Only the armed development build relaxes it, to the
+hostname of the origin that `forge cf dev` serves, so the devbox origin keeps working. A passkey registered there never reaches production.
 
-**A deployment that offers no passkey factor shall not land a settled visitor on the passkeys page.** That page answers `404` where no passkey
-factor is offered, so both settled paths name the account factors page, `paths.account.factors()`, which every build serves
-(`AUTH_MOUNTING.md` §1). `defineAccountRoutes` defines no account root.
+**Every build offers the passkey at `optional`, beside the mandatory authenticator app**, with the recovery codes forge sets beside both
+(`AUTH_FLOWS.md` §9c). The offer set is fixed for each build.
+
+**The RP ID shall not change once a passkey exists**, because a change leaves every registered passkey unusable (`AUTH_CENTRAL.md` §9).
+
+**No other host under `auth-forge.com` shall serve pages.** The RP ID is the apex, so it admits ceremonies from every subdomain
+(`AUTH_CENTRAL.md` §9).
+
+**The Worker stays unroutable until it is opened on that hostname.** `wrangler.jsonc` declares no route and no `workers.dev` subdomain.
+
+Both settled paths name the account factors page, `paths.account.factors()`, which every build serves (`AUTH_MOUNTING.md` §1).
+`defineAccountRoutes` defines no account root.

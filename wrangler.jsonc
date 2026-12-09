@@ -12,8 +12,8 @@
   // not running the production code. `wrangler deploy` does not minify by default; `dev` opts out
   // with `--no-minify` so a stack trace stays readable.
   "minify": true,
-  // Stated, not defaulted: the production hostname is undecided (`docs/AUTH_HOST.md`), so exposure is
-  // opted into deliberately rather than inherited as a `workers.dev` subdomain from an omitted key.
+  // Stated, not defaulted: exposure is opted into deliberately rather than inherited as a
+  // `workers.dev` subdomain from an omitted key.
   "workers_dev": false,
   "vars": {
     // Each key root's active slot, `A` or `B`, flipped by `forge cf secret rotate`, never by hand.

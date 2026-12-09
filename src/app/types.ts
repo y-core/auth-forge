@@ -1,5 +1,4 @@
 import type { Forge, MiddlewareCsrfPolicy } from "@y-core/forge/app";
-import type { AuthSecondFactorRequirement } from "@y-core/forge/auth";
 import type { AppContext as ForgeAppContext } from "@y-core/forge/context";
 import type { LogChannel } from "@y-core/forge/logging";
 import type { SecurityHeadersOptions } from "@y-core/forge/security";
@@ -44,8 +43,7 @@ export interface DevWiring {
   csp: Partial<SecurityHeadersOptions>;
   /** Builds the transport every mail this app sends goes through. */
   mail: MailTransportFactory;
-  /** What the passkey second factor is offered at, or `null` to offer the authenticator app alone. */
-  passkey: AuthSecondFactorRequirement | null;
+  passkeyRpId: (c: ForgeAppContext<AppEnv>) => string;
   /** Registers dev-only routes, ahead of the asset catch-all. */
   mount?: ((app: Forge<AppEnv>) => void) | undefined;
   /** The bar links to the routes `mount` registers. */

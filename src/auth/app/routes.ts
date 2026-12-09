@@ -11,3 +11,4 @@ export const adminMap = defineAdminRoutes("/admin");
 export const issuerMap = defineAuthIssuerRoutes("/");
 /** The admin client and grant routes under `/admin`. */
 export const issuerAdminMap = defineAuthIssuerAdminRoutes("/admin");
+export const APPROVAL_PATH = "/auth/approve";
