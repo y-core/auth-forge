@@ -1,0 +1,23 @@
+.DS_Store
+
+.dev.vars
+.env*
+.wrangler/
+
+bin/
+/coverage/
+node_modules/
+tmp/
+
+# Generated assets module — a consumer-side build artifact, never committed.
+.forge/
+
+# Playwright run artifacts — `bun run release` refuses a dirty tree, so these must never be tracked.
+playwright-report/
+test-results/
+
+*.test
+*.out
+
+# Personal Claude Code approvals and choices — team policy is .claude/settings.json.
+.claude/settings.local.json

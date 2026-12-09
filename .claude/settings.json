@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "deny": [
+      "Bash(git apply *)",
+      "Bash(git -* apply *)",
+      "Bash(git clean *)",
+      "Bash(git -* clean *)",
+      "Bash(git clone *)",
+      "Bash(git -* clone *)",
+      "Bash(git init *)",
+      "Bash(git -* init *)",
+      "Bash(git push*)",
+      "Bash(git -* push*)",
+      "Bash(git --git-dir*)",
+      "Bash(git -* --git-dir*)",
+      "Bash(git --work-tree*)",
+      "Bash(git -* --work-tree*)",
+      "Bash(git send-pack*)",
+      "Bash(git -* send-pack*)",
+      "Bash(git -c *)",
+      "Bash(git -* -c *)",
+      "Bash(git --config-env*)",
+      "Bash(git -* --config-env*)",
+      "Bash(git config *)",
+      "Bash(git -* config *)",
+      "Bash(git-*)",
+      "Bash(git stash*)",
+      "Bash(git -* stash*)",
+      "Bash(rm -rf *)",
+      "Read(**/.dev.vars)",
+      "Read(**/.forge/secrets/provided.json)",
+      "Read(**/.env)",
+      "Read(**/.env.*)",
+      "Edit(**/.git/**)"
+    ]
+  },
+  "enabledMcpjsonServers": ["ledger"],
+  "autoMemoryEnabled": false,
+  "skillOverrides": {
+    "code-review": "user-invocable-only"
+  }
+}
