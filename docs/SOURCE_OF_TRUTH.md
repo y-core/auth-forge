@@ -43,6 +43,7 @@ description: "The register of which file owns each fact about this Worker, so pr
 | The browser entry the client bundle builds from | `src/client/main.ts` |
 | What the gate runs, and the tiers that list each step | `config/steps.config.ts` |
 | The runtime-module fakes the test runner preloads | `tests/cloudflare-workers.ts`, `bunfig.toml` |
+| Which test case covers each `TESTING.md` §5a guard row on each guard group, and which rows no case covers | `docs/GUARD_COVERAGE.md` |
 | Which schemas compose the database and in what order, and where its seeds, migrations and snapshot live | `config/db.config.ts` |
 | The site's origin, its served pages, its robots rules and its zone allow-list | `config/site.config.ts` |
 | The asset build's stylesheet, client bundle, sprite and its pinned glyphs, the `robots.txt` and `sitemap.xml` it writes, and public paths | `config/assets.config.ts`, `config/paths.ts` |

@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 
 import { assets } from "@assets";
 import { createAuthClientGrantStore, createAuthClientStore } from "@y-core/forge/auth/issuer";
+import { FORM_MAX_BYTES_DEFAULT } from "@y-core/forge/form";
 import { createD1Client } from "@y-core/forge/storage/db";
 import { captureLogs, findElement, findElements, readAttribute, readAttributeValues } from "@y-core/forge/testing";
 import { openBunD1 } from "@y-core/forge/testing/d1/bun";
@@ -860,5 +861,379 @@ describe("auth host session cookie size", () => {
     expect(Math.max(...browser.readings.map((reading) => reading.cookies.map(byteLength).reduce((sum, size) => sum + size, 0)))).toBeLessThan(
       COOKIE_LIMIT,
     );
+  });
+});
+
+const FORM_TYPE = { "Content-Type": "application/x-www-form-urlencoded" };
+
+// The origin guard refuses on either signal alone, so each case sends one: a foreign `Origin` under a forged
+// `Sec-Fetch-Site: same-origin` meets the allowlist, and the site's own `Origin` marked cross-site meets the Fetch Metadata veto.
+const CROSS_ORIGIN = [
+  ["from a foreign Origin", { Origin: "https://evil.example" }],
+  ["marked Sec-Fetch-Site cross-site", { "Sec-Fetch-Site": "cross-site" }],
+] as const;
+
+// An empty `&`-separated sequence parses to no field (WHATWG URL §5.1), so the padded form submits exactly what the page rendered.
+function padForm(body: URLSearchParams, bytes: number): string {
+  const encoded = body.toString();
+  return `${encoded}${"&".repeat(bytes - encoded.length)}`;
+}
+
+async function spend(times: number, request: () => Promise<Response>): Promise<{ statuses: number[]; last: Response }> {
+  const statuses: number[] = [];
+  let last = new Response(null, { status: 599 });
+  for (let attempt = 0; attempt < times; attempt += 1) {
+    last = await request();
+    statuses.push(last.status);
+  }
+  return { statuses, last };
+}
+
+function repeated(status: number, times: number): number[] {
+  return Array.from({ length: times }, () => status);
+}
+
+// Signed in, the account pages serve this one; signed out, it redirects to sign-in.
+async function isSignedIn(browser: Browser): Promise<boolean> {
+  return (await browser.send("/account/passkeys/new")).status === 200;
+}
+
+async function recoveryCodesIssued(): Promise<boolean> {
+  return (await db.rows("SELECT id FROM auth_recovery_codes")).length > 0;
+}
+
+describe("the account group's guards", () => {
+  beforeAll(async () => {
+    db = await openBunD1();
+  });
+
+  afterAll(() => db.dispose());
+
+  beforeEach(async () => {
+    await db.reset();
+    await seedAda();
+    stubNetwork();
+  });
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    expect(unexpected).toEqual([]);
+  });
+
+  it.each(CROSS_ORIGIN)("refuses a passkey registration begin %s carrying a valid CSRF token with 403 problem+json", async (_label, origin) => {
+    const browser = openBrowser(sqliteEnv());
+    await signIn(browser);
+    const page = await browser.send("/account/passkeys/new");
+    const token = readAttribute(findElement(await page.text(), "div", 'data-scope="passkey"'), "data-passkey-options-token");
+
+    const res = await browser.send(
+      "/account/passkeys/register/begin",
+      { method: "POST", body: "{}" },
+      { "Content-Type": "application/json", "X-CSRF-Token": token, ...origin },
+    );
+
+    expect(res.status).toBe(403);
+    expect(res.headers.get("content-type")).toBe("application/problem+json; charset=utf-8");
+    expect(await res.json()).toEqual({ type: "about:blank", title: "Forbidden", status: 403 });
+  });
+
+  it("shows freshly generated recovery codes for a same-origin POST /account/recovery-codes", async () => {
+    const browser = openBrowser(sqliteEnv());
+    await signIn(browser);
+
+    const res = await browser.submit("/account/recovery-codes", await browser.openForm("/account/recovery-codes"));
+
+    expect(res.status).toBe(200);
+    expect(await recoveryCodesIssued()).toBe(true);
+  });
+
+  it.each(CROSS_ORIGIN)(
+    "refuses a POST /account/recovery-codes %s carrying a valid CSRF token with 403, generating no codes",
+    async (_label, origin) => {
+      const browser = openBrowser(sqliteEnv());
+      await signIn(browser);
+      const body = await browser.openForm("/account/recovery-codes");
+
+      const res = await browser.submit("/account/recovery-codes", body, origin);
+
+      expect(res.status).toBe(403);
+      expect(await res.text()).toBe("Forbidden");
+      expect(await recoveryCodesIssued()).toBe(false);
+    },
+  );
+
+  it("answers the 61st GET /account/factors from one signed-in client with 429", async () => {
+    const browser = openBrowser(sqliteEnv());
+    await signIn(browser);
+
+    const { statuses, last } = await spend(61, () => browser.send("/account/factors"));
+
+    expect(statuses).toEqual([...repeated(200, 60), 429]);
+    expect(last.headers.get("retry-after")).toBe("60");
+    expect(await last.text()).toBe("Too many requests. Please try again later.");
+  });
+});
+
+const BOB_ID = "01890a5d-ac96-774b-bcce-b302099a8059";
+const BOB_EMAIL = "bob@example.com";
+
+interface AdminWrite {
+  readonly label: string;
+  // Signs Ada in as whoever this write is meant for: the administrator, or the approved claimant while none exists.
+  readonly enter: (browser: Browser) => Promise<void>;
+  readonly page: string;
+  readonly action: string;
+  readonly fill: (body: URLSearchParams) => void;
+  readonly passed: { readonly status: number; readonly location: string | null };
+  // What the write changes, read straight from the database.
+  readonly written: () => Promise<unknown[]>;
+}
+
+async function enterAsAdmin(browser: Browser): Promise<void> {
+  await db.binding.exec(`UPDATE auth_users SET is_admin = 1 WHERE email = '${ADA_EMAIL}'`);
+  await seedUser(BOB_ID, BOB_EMAIL);
+  await signIn(browser);
+}
+
+async function lockBobsAuthenticator(): Promise<void> {
+  const now = Date.now();
+  await db.binding.exec(
+    `INSERT INTO auth_factors (id, user_id, kind, failed_attempts, confirmed_at, created_at, updated_at, failed_total, locked_at)
+     VALUES (randomblob(16), unhex('${BOB_ID.replaceAll("-", "")}'), 'totp-app', 5, ${now}, ${now}, ${now}, 5, ${now})`,
+  );
+}
+
+const ADMIN_WRITES: readonly AdminWrite[] = [
+  {
+    label: "first-administrator claim",
+    enter: async (browser) => {
+      await signIn(browser);
+      const approved = await browser.submit(APPROVE, await approvalForm(browser, FIXTURES.ADMIN_APPROVAL_CODE, solvedToken("approval")));
+      expect(approved.headers.get("location")).toBe(ELEVATE);
+    },
+    page: ELEVATE,
+    action: ELEVATE,
+    fill: (body) => body.set("confirm", "yes"),
+    passed: { status: 303, location: "/admin/users" },
+    written: () => db.rows("SELECT is_admin FROM auth_users"),
+  },
+  {
+    label: "user-page lock clearing",
+    enter: async (browser) => {
+      await enterAsAdmin(browser);
+      await lockBobsAuthenticator();
+    },
+    page: `/admin/users/${BOB_ID}/factors`,
+    action: `/admin/users/${BOB_ID}/factors/unlock`,
+    fill: () => undefined,
+    passed: { status: 303, location: `/admin/users/${BOB_ID}/factors` },
+    written: () => db.rows(`SELECT locked_at FROM auth_factors WHERE user_id = unhex('${BOB_ID.replaceAll("-", "")}')`),
+  },
+  {
+    label: "new-app registration",
+    enter: enterAsAdmin,
+    page: "/admin/clients/new",
+    action: "/admin/clients",
+    fill: (body) => {
+      body.set("name", "Notes");
+      body.set("slug", "notes");
+      body.set("redirect_uris", CALLBACK);
+      body.set("post_logout_uris", "");
+    },
+    passed: { status: 200, location: null },
+    written: () => db.rows("SELECT slug FROM auth_clients"),
+  },
+];
+
+async function adminForm(browser: Browser, write: AdminWrite): Promise<URLSearchParams> {
+  const page = await browser.send(write.page);
+  expect(page.status).toBe(200);
+  const body = formBody(findElement(await page.text(), "form", `action="${write.action}"`));
+  write.fill(body);
+  return body;
+}
+
+describe("the admin groups' guards", () => {
+  beforeAll(async () => {
+    db = await openBunD1();
+  });
+
+  afterAll(() => db.dispose());
+
+  beforeEach(async () => {
+    await db.reset();
+    await seedAda();
+    stubNetwork();
+  });
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    expect(unexpected).toEqual([]);
+  });
+
+  it.each(ADMIN_WRITES)("passes a $label padded to exactly the form cap", async (write) => {
+    const browser = openBrowser(sqliteEnv());
+    await write.enter(browser);
+    const before = await write.written();
+
+    const res = await browser.send(
+      write.action,
+      { method: "POST", body: padForm(await adminForm(browser, write), FORM_MAX_BYTES_DEFAULT) },
+      FORM_TYPE,
+    );
+
+    expect({ status: res.status, location: res.headers.get("location") }).toEqual(write.passed);
+    expect(await write.written()).not.toEqual(before);
+  });
+
+  it.each(ADMIN_WRITES)("refuses a $label one byte over the form cap with 413, changing nothing", async (write) => {
+    const browser = openBrowser(sqliteEnv());
+    await write.enter(browser);
+    const before = await write.written();
+
+    const res = await browser.send(
+      write.action,
+      { method: "POST", body: padForm(await adminForm(browser, write), FORM_MAX_BYTES_DEFAULT + 1) },
+      FORM_TYPE,
+    );
+
+    expect(res.status).toBe(413);
+    expect(await res.text()).toBe("Payload Too Large");
+    expect(await write.written()).toEqual(before);
+  });
+
+  it.each(ADMIN_WRITES)("refuses a $label carrying no CSRF token with 403, changing nothing", async (write) => {
+    const browser = openBrowser(sqliteEnv());
+    await write.enter(browser);
+    const before = await write.written();
+    const body = await adminForm(browser, write);
+    body.delete("_csrf");
+
+    const res = await browser.submit(write.action, body);
+
+    expect(res.status).toBe(403);
+    expect(await res.text()).toBe("Forbidden");
+    expect(await write.written()).toEqual(before);
+  });
+
+  it.each(ADMIN_WRITES.flatMap((write) => CROSS_ORIGIN.map(([label, origin]) => ({ ...write, sent: label, origin }))))(
+    "refuses a $label $sent carrying a valid CSRF token with 403, changing nothing",
+    async (write) => {
+      const browser = openBrowser(sqliteEnv());
+      await write.enter(browser);
+      const before = await write.written();
+
+      const res = await browser.submit(write.action, await adminForm(browser, write), write.origin);
+
+      expect(res.status).toBe(403);
+      expect(await res.text()).toBe("Forbidden");
+      expect(await write.written()).toEqual(before);
+    },
+  );
+
+  it.each(ADMIN_WRITES)("answers the 31st GET of the $label page from one client with 429", async (write) => {
+    const browser = openBrowser(sqliteEnv());
+    await write.enter(browser);
+
+    const { statuses, last } = await spend(31, () => browser.send(write.page));
+
+    expect(statuses).toEqual([...repeated(200, 30), 429]);
+    expect(last.headers.get("retry-after")).toBe("60");
+    expect(await last.text()).toBe("Too many requests. Please try again later.");
+  });
+});
+
+describe("the issuer front channel's guards", () => {
+  beforeAll(async () => {
+    db = await openBunD1();
+  });
+
+  afterAll(() => db.dispose());
+
+  beforeEach(async () => {
+    await db.reset();
+    await seedAda();
+    stubNetwork();
+  });
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    expect(unexpected).toEqual([]);
+  });
+
+  it("signs out on a POST /signout padded to exactly the form cap", async () => {
+    const browser = openBrowser(sqliteEnv());
+    await signIn(browser);
+
+    const res = await browser.send(
+      "/signout",
+      { method: "POST", body: padForm(await browser.openForm("/signout"), FORM_MAX_BYTES_DEFAULT) },
+      FORM_TYPE,
+    );
+
+    expect(res.status).toBe(303);
+    expect(res.headers.get("location")).toBe("/auth/signin");
+    expect(await isSignedIn(browser)).toBe(false);
+  });
+
+  it("refuses a POST /signout one byte over the form cap with 413, keeping the session", async () => {
+    const browser = openBrowser(sqliteEnv());
+    await signIn(browser);
+
+    const res = await browser.send(
+      "/signout",
+      { method: "POST", body: padForm(await browser.openForm("/signout"), FORM_MAX_BYTES_DEFAULT + 1) },
+      FORM_TYPE,
+    );
+
+    expect(res.status).toBe(413);
+    expect(await res.text()).toBe("Payload Too Large");
+    expect(await isSignedIn(browser)).toBe(true);
+  });
+
+  it("refuses a POST /signout carrying no CSRF token with 403, keeping the session", async () => {
+    const browser = openBrowser(sqliteEnv());
+    await signIn(browser);
+    const body = await browser.openForm("/signout");
+    body.delete("_csrf");
+
+    const res = await browser.submit("/signout", body);
+
+    expect(res.status).toBe(403);
+    expect(await res.text()).toBe("Forbidden");
+    expect(await isSignedIn(browser)).toBe(true);
+  });
+
+  it.each(CROSS_ORIGIN)("refuses a POST /signout %s carrying a valid CSRF token with 403, keeping the session", async (_label, origin) => {
+    const browser = openBrowser(sqliteEnv());
+    await signIn(browser);
+
+    const res = await browser.submit("/signout", await browser.openForm("/signout"), origin);
+
+    expect(res.status).toBe(403);
+    expect(await res.text()).toBe("Forbidden");
+    expect(await isSignedIn(browser)).toBe(true);
+  });
+
+  it("answers the 61st signed-in GET /authorize from one client with 429", async () => {
+    const browser = openBrowser(sqliteEnv());
+    await signIn(browser);
+    const authorize = authorizePath(await registerNotesFor(ADA_ID));
+
+    const { statuses, last } = await spend(61, () => browser.send(authorize));
+
+    expect(statuses).toEqual([...repeated(302, 60), 429]);
+    expect(last.headers.get("retry-after")).toBe("60");
+    expect(await last.text()).toBe("Too many requests. Please try again later.");
+  });
+
+  it("answers the 61st GET /signout from one client with 429", async () => {
+    const browser = openBrowser(sqliteEnv());
+
+    const { statuses, last } = await spend(61, () => browser.send("/signout"));
+
+    expect(statuses).toEqual([...repeated(200, 60), 429]);
+    expect(last.headers.get("retry-after")).toBe("60");
+    expect(await last.text()).toBe("Too many requests. Please try again later.");
   });
 });

@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
+import { FORM_MAX_BYTES_DEFAULT } from "@y-core/forge/form";
 import { ok } from "@y-core/forge/result";
 import { createSession, sessionCtx } from "@y-core/forge/session";
 import { captureLogs, collectExecutionContext, createFakeAuthD1, createTestContext, findElement, readAttribute } from "@y-core/forge/testing";
@@ -38,6 +39,14 @@ const CALLER: Record<string, string> = { "CF-Connecting-IP": CLIENT_IP };
 
 // What a same-origin browser POST carries: `Sec-Fetch-Site` is the origin guard's veto and `Origin` its allowlist check.
 const BROWSER_POST: Record<string, string> = { ...CALLER, Origin: SITE_ORIGIN, "Sec-Fetch-Site": "same-origin" };
+
+const FORM_POST: Record<string, string> = { ...BROWSER_POST, "content-type": "application/x-www-form-urlencoded" };
+
+// An empty `&`-separated sequence parses to no field (WHATWG URL §5.1), so the padded form submits exactly what the page rendered.
+function padForm(body: URLSearchParams, bytes: number): string {
+  const encoded = body.toString();
+  return `${encoded}${"&".repeat(bytes - encoded.length)}`;
+}
 
 interface SentMail {
   readonly to: string;
@@ -482,6 +491,44 @@ describe("the email-change confirmation's guards", () => {
 
     expect(res.status).toBe(415);
     expect(await res.text()).toBe("Unsupported Media Type");
+    expect(await addressOf(USER_ID)).toEqual({ email: USER_EMAIL, verified: false });
+  });
+
+  it("refuses a body declaring no content type with 415, leaving the address", async () => {
+    await seed(USER_ID, USER_EMAIL, false);
+    const env = sqliteEnv();
+    const form = await openForm(env, await requestChange(env, USER_ID, NEW_EMAIL));
+    // Bytes, not a string, so the request declares no type of its own.
+    const untyped = new TextEncoder().encode(form.body.toString());
+
+    const res = await post(env, form.cookie, untyped, { ...BROWSER_POST, "X-CSRF-Token": form.body.get("_csrf") ?? "" });
+
+    expect(res.status).toBe(415);
+    expect(await res.text()).toBe("Unsupported Media Type");
+    expect(await addressOf(USER_ID)).toEqual({ email: USER_EMAIL, verified: false });
+  });
+
+  it("moves the address for a post padded to exactly the form cap", async () => {
+    await seed(USER_ID, USER_EMAIL, false);
+    const env = sqliteEnv();
+    const form = await openForm(env, await requestChange(env, USER_ID, NEW_EMAIL));
+
+    const res = await post(env, form.cookie, padForm(form.body, FORM_MAX_BYTES_DEFAULT), FORM_POST);
+
+    expect(res.status).toBe(200);
+    expect(paragraphOf(await res.text())).toBe(outcome(MOVED));
+    expect(await addressOf(USER_ID)).toEqual({ email: NEW_EMAIL, verified: true });
+  });
+
+  it("refuses a post one byte over the form cap with 413, leaving the address", async () => {
+    await seed(USER_ID, USER_EMAIL, false);
+    const env = sqliteEnv();
+    const form = await openForm(env, await requestChange(env, USER_ID, NEW_EMAIL));
+
+    const res = await post(env, form.cookie, padForm(form.body, FORM_MAX_BYTES_DEFAULT + 1), FORM_POST);
+
+    expect(res.status).toBe(413);
+    expect(await res.text()).toBe("Payload Too Large");
     expect(await addressOf(USER_ID)).toEqual({ email: USER_EMAIL, verified: false });
   });
 
