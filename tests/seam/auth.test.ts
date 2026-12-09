@@ -195,12 +195,16 @@ function sqliteEnv(): AppEnv {
   return { ...createMinimumEnv(), ...createLimiters(), DB: db.binding, TURNSTILE_SECRET_KEY: TURNSTILE_SECRET } as unknown as AppEnv;
 }
 
-async function seedAda(): Promise<void> {
+async function seedUser(id: string, email: string): Promise<void> {
   const now = Date.now();
   await db.binding.exec(
     `INSERT INTO auth_users (id, email, email_key, email_verified_at, is_admin, created_at, updated_at)
-     VALUES (unhex('${ADA_ID.replaceAll("-", "")}'), '${ADA_EMAIL}', '${ADA_EMAIL}', ${now}, 0, ${now}, ${now})`,
+     VALUES (unhex('${id.replaceAll("-", "")}'), '${email}', '${email}', ${now}, 0, ${now}, ${now})`,
   );
+}
+
+function seedAda(): Promise<void> {
+  return seedUser(ADA_ID, ADA_EMAIL);
 }
 
 // A browser submits every named control the form rendered, not the fields a test remembered to build.
@@ -359,10 +363,10 @@ async function signIn(browser: Browser): Promise<void> {
   expect((await browser.submit("/auth/verify?factor=totp-app", stepUp)).status).toBe(303);
 }
 
-async function registerNotesFor(userId: string): Promise<string> {
+async function registerNotesFor(userId: string, callback = CALLBACK): Promise<string> {
   const client = createD1Client(db.binding);
   const created = await createAuthClientStore(client).create(
-    { slug: "notes", name: "Notes", redirectUris: [CALLBACK], postLogoutUris: [], secretHash: new Uint8Array(32) },
+    { slug: "notes", name: "Notes", redirectUris: [callback], postLogoutUris: [], secretHash: new Uint8Array(32) },
     Date.now(),
   );
   if (!created.ok) throw created.error;
@@ -432,5 +436,138 @@ describe("auth host security headers", () => {
       params: ["code", "state", "iss"],
     });
     expect(securityHeadersOf(res)).toEqual(EXPECTED_HEADERS);
+  });
+});
+
+// RFC 5321's 254-character path, the longest address forge's sign-in schema takes: the one value the visitor chooses that rides the cookie.
+const LONGEST_EMAIL = `${"a".repeat(64)}@${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(56)}.test`;
+const LONGEST_EMAIL_ID = "01890a5d-ac96-774b-bcce-b302099a8058";
+
+// Cloudflare's URL size limit; forge caps each named /authorize parameter but neither `next` nor a parameter it ignores.
+const URL_LIMIT = 16_384;
+
+// RFC 6265 §6.1's floor, the most a browser keeps of one Set-Cookie.
+const COOKIE_LIMIT = 4096;
+
+// forge's CLIENT_URI_MAX and STATE_MAX, filled.
+const LONGEST_CALLBACK = `https://notes.example.test/${"r".repeat(2048 - "https://notes.example.test/".length)}`;
+const LONGEST_STATE = "s".repeat(512);
+
+// The longest route the journey carries `next` through.
+const LONGEST_NEXT_WRAPPER = "/account/recovery-codes/confirm?next=";
+
+// Padded with a parameter /authorize ignores until the longest URL the journey sends, `next` re-encoded included, reaches the URL limit.
+function longestAuthorizePath(clientId: string): string {
+  const query = new URLSearchParams({
+    response_type: "code",
+    client_id: clientId,
+    redirect_uri: LONGEST_CALLBACK,
+    state: LONGEST_STATE,
+    code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+    code_challenge_method: "S256",
+    max_age: "9999999999",
+    pad: "",
+  });
+  const bare = `/authorize?${query.toString()}`;
+  const wrapped = `${SITE_ORIGIN}${LONGEST_NEXT_WRAPPER}${new URLSearchParams({ next: bare }).toString().slice("next=".length)}`;
+  return `${bare}${"p".repeat(URL_LIMIT - wrapped.length)}`;
+}
+
+function byteLength(header: string): number {
+  return new TextEncoder().encode(header).length;
+}
+
+interface CookieReading {
+  readonly url: string;
+  readonly cookies: readonly string[];
+}
+
+// A browser that follows every redirect and posts each form to its own action, recording what each response sets.
+function openRecordingBrowser(env: AppEnv) {
+  let cookie = "";
+  const readings: CookieReading[] = [];
+  async function send(url: string, init: RequestInit = {}): Promise<Response> {
+    const headers = { "CF-Connecting-IP": CLIENT_IP, Origin: SITE_ORIGIN, "Sec-Fetch-Site": "same-origin", ...(cookie === "" ? {} : { cookie }) };
+    const absolute = new URL(url, SITE_ORIGIN).href;
+    const res = await app.request(absolute, { ...init, headers }, env);
+    readings.push({ url: absolute, cookies: res.headers.getSetCookie() });
+    const set = res.headers.getSetCookie().find((line) => line.startsWith("__Host-session="));
+    if (set !== undefined) cookie = set.split(";")[0] ?? cookie;
+    return res;
+  }
+  async function page(url: string): Promise<{ html: string; action: string; body: URLSearchParams }> {
+    const res = await send(url);
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    const action = readAttribute(findElement(html, "form"), "action").replaceAll("&amp;", "&");
+    return { html, action, body: formBody(html) };
+  }
+  async function submit(action: string, body: URLSearchParams): Promise<string> {
+    const res = await send(action, { method: "POST", body });
+    expect(res.status).toBe(303);
+    return res.headers.get("location") ?? "";
+  }
+  return { send, page, submit, readings };
+}
+
+describe("auth host session cookie size", () => {
+  beforeAll(async () => {
+    db = await openBunD1();
+  });
+
+  afterAll(() => db.dispose());
+
+  beforeEach(async () => {
+    await db.reset();
+    await seedUser(LONGEST_EMAIL_ID, LONGEST_EMAIL);
+    stubNetwork();
+  });
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    expect(unexpected).toEqual([]);
+  });
+
+  it("keeps every Set-Cookie under 4 KB across a sign-in from the longest /authorize URL with the longest address", async () => {
+    const clientId = await registerNotesFor(LONGEST_EMAIL_ID, LONGEST_CALLBACK);
+    const browser = openRecordingBrowser(sqliteEnv());
+
+    const toSignin = await browser.send(longestAuthorizePath(clientId));
+    expect(toSignin.status).toBe(302);
+    const signin = await browser.page(toSignin.headers.get("location") ?? "");
+    signin.body.set("email", LONGEST_EMAIL);
+    signin.body.set("cf-turnstile-response", solvedToken("auth-signin"));
+    const toVerify = await browser.submit(signin.action, signin.body);
+
+    const emailed = await browser.page(toVerify);
+    emailed.body.set("code", /code is (\d{6})/.exec(sent[0]?.text ?? "")?.[1] ?? "");
+    emailed.body.set("cf-turnstile-response", solvedToken("auth-verify"));
+    const toEnroll = await browser.submit(emailed.action, emailed.body);
+
+    const begin = await browser.page(toEnroll);
+    const toConfirm = await browser.submit(begin.action, begin.body);
+    const enrollPage = await browser.page(toConfirm);
+    const uri = /otpauth:[^"<]*/.exec(enrollPage.html)?.[0].replaceAll("&amp;", "&") ?? "";
+    const codes = await deriveTotpCodes(uri, Date.now());
+    enrollPage.body.set("code", codes.previous);
+    const toStepUp = await browser.submit(enrollPage.action, enrollPage.body);
+
+    const stepUp = await browser.page(toStepUp);
+    stepUp.body.set("code", codes.current);
+    stepUp.body.set("cf-turnstile-response", solvedToken("auth-verify"));
+    const toRecoveryCodes = await browser.submit(stepUp.action, stepUp.body);
+    const generate = await browser.page(toRecoveryCodes);
+    const shown = await (await browser.send(generate.action, { method: "POST", body: generate.body })).text();
+    const confirm = formBody(shown);
+    confirm.set("code", /data-ref="recovery-codes"[^>]*>([A-Z0-9-]+)/.exec(shown)?.[1] ?? "");
+    const confirmAction = readAttribute(findElement(shown, "form"), "action").replaceAll("&amp;", "&");
+    const toCallback = await browser.send(await browser.submit(confirmAction, confirm));
+
+    expect(toCallback.status).toBe(302);
+    expect(toCallback.headers.get("location")?.startsWith(`${LONGEST_CALLBACK}?code=`)).toBe(true);
+    expect(Math.max(...browser.readings.map((reading) => reading.url.length))).toBe(URL_LIMIT);
+    expect(Math.max(...browser.readings.map((reading) => reading.cookies.map(byteLength).reduce((sum, size) => sum + size, 0)))).toBeLessThan(
+      COOKIE_LIMIT,
+    );
   });
 });

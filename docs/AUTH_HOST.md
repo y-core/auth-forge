@@ -42,8 +42,28 @@ such state, binds no KV namespace at all, and logs to the console channel only.
 **The cost is that the address a visitor typed is readable in their cookie until sign-in completes.** The cookie is signed and `httpOnly`, but not
 encrypted (`AUTH_MOUNTING.md` §1). That is one reason no log may capture the `Cookie` header (§5).
 
-**Whether the largest cookie this host writes stays inside the browser's per-cookie limit is not yet measured.** If it does not, session data
-moves to KV storage, and that change re-keys every live session (`AUTH_MOUNTING.md` §1).
+**The largest cookie this host writes is 669 bytes, so cookie storage stands.** A browser keeps 4096 bytes of one `Set-Cookie`, and forge
+throws where it builds a larger one (`SECURITY_HARDENING.md` §9a). The return-to never enters the cookie. Forge carries it from hop to hop in
+the `next` query parameter (the forge auth README, "Guarding a route you wrote yourself"). Of what forge keeps in the session, only the
+pending address varies with the visitor's input, and forge's sign-in schema caps it at 254 characters.
+
+Measured on forge 0.8.4 with the longest input that reaches the host. The address had 254 characters. The `/authorize` URL filled every
+parameter forge caps, with a 2048-character `redirect_uri` and a 512-character `state`. Forge caps neither `next` nor a parameter `/authorize`
+ignores, so an ignored parameter padded the longest URL the journey sends to 16,384 bytes, Cloudflare's URL limit. Each response sets at most
+one cookie, so the largest header is also the largest sum per response:
+
+| Stage | Largest `Set-Cookie` |
+| --- | --- |
+| Anonymous visit to the sign-in page | 213 bytes |
+| Sign-in submitted, emailed code pending | 669 bytes |
+| Emailed code accepted, enrollment owed | 385 bytes |
+| Enrollment begun and confirmed | none written |
+| Step-up with the new authenticator app | 385 bytes |
+| Signed-in `/authorize`, answered with a code | none written |
+
+**The seam test that keeps every `Set-Cookie` under 4 KB holds this ruling.** It drives that journey in `tests/seam/auth.test.ts`. If a forge
+release makes the cookie outgrow the limit, the test fails. Session data then moves to KV storage, and that change re-keys every live session
+(`AUTH_MOUNTING.md` §1).
 
 ## 2. Rate limits for each guard group
 
