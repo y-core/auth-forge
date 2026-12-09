@@ -67,7 +67,7 @@ Update the ledger once the task check is green. Your evidence is the check and t
 
 ## Boundaries
 
-- **Work in `/src/starter` on `main`, the one checkout, and commit nothing.** The developing session commits once the user approves
+- **Work in `/src/auth-forge` on `main`, the one checkout, and commit nothing.** The developing session commits once the user approves
   (`AGENT_WORKFLOW.md` §4b, §5b).
 - **Never push, switch branch, rebase or make a worktree** (`AGENT_WORKFLOW.md` §4b).
 - **Delegate only a sizeable independent track**, and read what comes back. Never delegate the judgment of what coverage is adequate

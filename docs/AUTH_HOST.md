@@ -1,0 +1,133 @@
+---
+title: Auth host rulings
+description: "The auth host's local rulings: session storage, rate limits, the CSP form-action posture, the first admin, logging, the scheduled purge and the RP ID."
+---
+
+# Auth host rulings
+
+> Owns the choices this Worker makes where forge leaves the choice to the auth host: where session data lives (§1), the rate limit on each guard
+> group (§2), the `form-action` posture (§3), how the first administrator is created (§4), what the notifiers may log (§5), the scheduled purge
+> (§6) and the hostname that passkeys bind to (§7). What each flow does is forge's, and this document restates none of it.
+>
+> Reader: a fleet admin who runs this Worker, or a developer of a fleet app who integrates with it, and who needs to know what this host chose and
+> why.
+>
+> Defers to: `AUTH_CENTRAL.md` for central mode; `AUTH_MOUNTING.md` §1, §2 and §9 for the mount and its guard groups; `AUTH_FLOWS.md` §7 and §8
+> for sessions and limits; `BOUNDARIES.md` §4a and §5 for logging and the fail-closed posture; `AGENT_GUIDE.md` §8a for the normative words.
+
+---
+
+## 0. Quick Reference
+
+- §1 Session data lives in the signed cookie: why there is no KV session store, and what the cookie costs
+- §2 Rate limits for each guard group: which limiter covers which routes, and why an absent one refuses
+- §3 CSP `form-action` posture for redirects: the directive forge fixes, and the redirect chains it puts at risk
+- §4 First administrator through the approval code: how the first admin is claimed, and what the secret leaves open
+- §5 Logging excludes addresses, codes and secrets: the notifiers are held to the same rule as every other log
+- §6 Hourly purge of expired auth rows: the cadence, where forge lists what the purge removes, and what it leaves
+- §7 Hostname and passkey RP ID: passkeys stay on the devbox host until the production hostname is decided
+
+---
+
+## 1. Session data lives in the signed cookie
+
+**The auth host shall mount forge's visitor session with cookie storage, and shall bind no KV namespace for session data.** The cookie carries the
+visitor's own state and, once they sign in, the token that names their `auth_sessions` row. The signed-in session is that D1 row, whatever the
+storage (`AUTH_MOUNTING.md` §1).
+
+**Cookie storage adds no store that a revocation must reach.** Forge revokes a session by deleting its row (`AUTH_FLOWS.md` §7), so a KV store
+would hold only visitor state. Forge reserves KV storage for visitor state too large for a cookie (`AUTH_MOUNTING.md` §1). This Worker holds no
+such state, binds no KV namespace at all, and logs to the console channel only.
+
+**The cost is that the address a visitor typed is readable in their cookie until sign-in completes.** The cookie is signed and `httpOnly`, but not
+encrypted (`AUTH_MOUNTING.md` §1). That is one reason no log may capture the `Cookie` header (§5).
+
+**Whether the largest cookie this host writes stays inside the browser's per-cookie limit is not yet measured.** If it does not, session data
+moves to KV storage, and that change re-keys every live session (`AUTH_MOUNTING.md` §1).
+
+## 2. Rate limits for each guard group
+
+**The auth host shall limit each guard group through the Workers rate-limit binding that this table assigns to it.** Each binding's limit and
+period are set in `wrangler.jsonc`'s `ratelimits`, and this document repeats neither.
+
+| Binding | Groups | Routes |
+| --- | --- | --- |
+| `AUTH_LIMITER` | `auth`, and every keyless group under it, in `createAuthGuards` | Sign-in, sign-up, verification, enrollment and unlock, under `registerAuth` |
+| `FRONT_LIMITER` | The front channel, in `createAuthIssuerGuards` | `/authorize` and the `/signout` pair, under `registerAuthIssuer` |
+| `ADMIN_LIMITER` | `admin` in `createAuthGuards`, and `createAuthIssuerAdminGuards` | User management and elevation under `registerAdmin`, and the clients and grants pages under `registerAuthIssuerAdmin` |
+
+**A limit counts per client IP and per route, not per group.** A keyless group inherits its nearest keyed ancestor's limit, keyed per route
+(`AUTH_MOUNTING.md` §1), so the verification page and the enrollment page each spend a budget of their own. The group table that decides which
+routes sit under `auth` and `admin` is forge's `AUTH_ROUTE_GROUPS` (`AUTH_MOUNTING.md` §2).
+
+**`AUTH_LIMITER` is set the tightest because each request can send mail and spend an account's guesses.** A guess budget bounds the guesses
+against one account and says nothing about a caller who asks across many (`AUTH_FLOWS.md` §8). `FRONT_LIMITER` is set the loosest because
+every fleet app sends its visitors to the front channel, for each sign-in and each step-up. The binding counts approximately and per Cloudflare
+location, so each limit brakes a hostile rate and is not a quota (`SECURITY_HARDENING.md` §4c).
+
+**An absent or failing limiter refuses the request with `503`** (`WORKERS_PLATFORM.md` §3b, `SECURITY_HARDENING.md` §4b). The auth host records
+no fail-open exception for any limiter (`BOUNDARIES.md` §5d).
+
+## 3. CSP `form-action` posture for redirects
+
+**The auth host serves forge's `form-action 'self'` unchanged.** Forge's security headers set the directive and accept no override for it, so a
+change to it is a forge change (`FORGE_CONSUMPTION.md` §3a), never a local header.
+
+**The open question is whether a browser blocks a form submission whose redirect leaves the origin.** A browser that applies `form-action` to the
+redirects after a `POST` would refuse these chains:
+
+| Chain | Origin of the form |
+| --- | --- |
+| The emailed-code submission, redirected to `/authorize`, then to the app's callback | The auth host |
+| The `/signout` submission, redirected to the app's post-logout URI | The auth host |
+| An app's sign-out submission, redirected to the auth host's `/signout` | The fleet app |
+
+**No engine has yet been tested against these chains.** Until a result decides it, the posture holds as forge ships it. The fix is one of two:
+a wider `form-action` list, or an interstitial page that the browser leaves by a link. Either is made in forge and reaches every fleet app.
+
+## 4. First administrator through the approval code
+
+**The auth host shall claim its first administrator through forge's approval, with the `ADMIN_APPROVAL_CODE` secret as the approval's code.** The
+claim succeeds only while no administrator exists, and the count is read again at the write (`AUTH_FLOWS.md` §6). The code is a secret,
+held to `SECURITY_HARDENING.md` §8.
+
+**An unset or empty secret closes the claim.** Forge then answers both elevation routes as it does with no approval at all: an anonymous visitor
+goes to sign-in, and a signed-in one gets `404` (`AUTH_MOUNTING.md` §3).
+
+**Whether the secret stays set after the first administrator exists is not decided.** While it stays set, anyone holding it can claim the role
+again if every administrator is gone. Retiring it means that only an administrator grants the role.
+
+## 5. Logging excludes addresses, codes and secrets
+
+**`BOUNDARIES.md` §4a binds every log this Worker writes, the notifier's and the development notifier's included.** A message to an account holder
+carries the address, and may carry an emailed code or a single-use link. The notifiers are the code that holds all three at once, so they are
+where a leak would start.
+
+**No log shall capture a request's `Cookie` header.** Under cookie storage it carries the session token and the address a visitor typed (§1,
+`AUTH_MOUNTING.md` §1).
+
+## 6. Hourly purge of expired auth rows
+
+**The auth host shall run its scheduled handler hourly, calling `purgeAuthEphemera` and `purgeStaleTotpSecrets`.** The cron trigger is set in
+`wrangler.jsonc`. A failure throws, so the run reads as failed (`BOUNDARIES.md` §5c).
+
+**The purge is housekeeping, so an hourly cadence is enough.** Every read checks a row's expiry against the clock, so an expired row is inert long
+before the purge reclaims its space. Each run deletes a bounded number of rows, and a backlog clears over several runs (`AUTH_FLOWS.md` §7). What
+each run deletes is forge's: the TSDoc of `purgeAuthEphemera` and `purgeStaleTotpSecrets`, both exported from `@y-core/forge/auth`, owns the
+list.
+
+**A client session needs no purge of its own.** It references its parent session row with `ON DELETE CASCADE`, so the purge of the parent deletes
+it.
+
+**An expired emailed code is not purged.** Its row stays until the account is next sent a code, which deletes it.
+
+## 7. Hostname and passkey RP ID
+
+**The auth host shall offer passkeys only on its devbox origin, until the production hostname is decided.** That origin is `SITE_ORIGIN` in
+`src/app/config.ts`, and the RP ID is its hostname (`AUTH_CENTRAL.md` §9).
+
+**The RP ID shall not change once a passkey exists**, because a change leaves every registered passkey unusable (`AUTH_CENTRAL.md` §9). Holding
+passkeys to the devbox origin means no production passkey exists for the decision to orphan.
+
+**A deployment that offers no passkey factor shall not land a settled visitor on the passkeys page.** That page answers `404` where no passkey
+factor is offered, so both settled paths name the account root instead (`AUTH_MOUNTING.md` §1).

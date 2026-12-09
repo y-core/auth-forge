@@ -1,0 +1,15 @@
+@import "@y-core/forge/ui/assets/css/tailwind.css";
+
+@import "@y-core/forge/app/sources.css";
+@import "@y-core/forge/logging/sources.css";
+@import "@y-core/forge/render/htmx/sources.css";
+@import "@y-core/forge/auth/sources.css";
+
+/* forge's `tailwind.css` turns automatic detection off, so the app's own tree is scanned only because it is named here. */
+@source "..";
+
+@layer base {
+  body {
+    @apply min-h-screen bg-background font-sans text-foreground antialiased;
+  }
+}

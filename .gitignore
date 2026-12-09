@@ -1,23 +1,58 @@
 .DS_Store
 
+# Personal Codex configuration; the example beside it is synced from warden and committed.
+.codex/*
+!.codex/config.toml.example
+.claude/scheduled_tasks.lock
+
 .dev.vars
+.env
 .env*
+.forge/
 .wrangler/
 
+# `cloudflare.d.ts` is regenerated on every `verify`, so tracking it means a permanently dirty tree.
+# `worker-configuration.d.ts` is what a bare `wrangler types` writes: it can enumerate `.dev.vars`,
+# and `validate-generated-types` fails while it exists — `Env` comes from `src/app/env.schema.ts`.
+.types/cloudflare.d.ts
+.types/worker-configuration.d.ts
+
 bin/
-/coverage/
+coverage/
 node_modules/
-tmp/
-
-# Generated assets module — a consumer-side build artifact, never committed.
-.forge/
-
-# Playwright run artifacts — `bun run release` refuses a dirty tree, so these must never be tracked.
 playwright-report/
 test-results/
+public/
+tmp/
 
 *.test
 *.out
 
-# Personal Claude Code approvals and choices — team policy is .claude/settings.json.
+# Agent-sandbox placeholders, not project files.
+.bash_profile
+.bashrc
+.profile
+.zprofile
+.zshrc
+.gitconfig
+.gitmodules
+.ripgreprc
+.idea
+.vscode
+.claude/hooks
+.claude/launch.json
+.claude/routines
+.claude/scheduled_tasks.json
+# Local skills stay untracked, but warden's synced ones are tracked exactly as `.claude/agents/` is:
+# the drift step fails on a missing file, so an ignored sync target is a red gate on a fresh clone.
+# `/*` rather than the bare directory, because git does not reconsider a negation inside an
+# excluded directory.
+.claude/skills/*
+!.claude/skills/warden-review/
+!.claude/skills/handoff/
+!.claude/skills/doc-standard/
+!.claude/skills/push/
+!.claude/skills/release/
+.claude/workflows
+# Personal Claude Code approvals and choices — team policy is the synced .claude/settings.json.
 .claude/settings.local.json

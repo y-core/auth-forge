@@ -9,7 +9,7 @@ argument-hint: "[version]"
 
 # Release
 
-Cut the release the user asked for, the same way every time, in `/src/starter` on `main` (`AGENT_WORKFLOW.md` §4b).
+Cut the release the user asked for, the same way every time, in `/src/auth-forge` on `main` (`AGENT_WORKFLOW.md` §4b).
 
 The release command holds every guard — version, gate, changelog, tag — and this skill only orders them. **A refusal is reported, never worked
 around**: no override flag the user did not name, no hand-typed version, no hand-made tag.

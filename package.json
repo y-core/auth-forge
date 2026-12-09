@@ -1,0 +1,62 @@
+{
+  "name": "auth-forge",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#app/relax": {
+      "forge-dev": "./src/app/relax.dev.ts",
+      "default": "./src/app/relax.strict.ts"
+    }
+  },
+  "packageManager": "bun@1.4.4",
+  "scripts": {
+    "build:assets": "forge assets build all --minify --root . --config config/assets.config.ts --out .forge/assets.ts",
+    "db:backup": "forge db backup",
+    "db:compose": "forge db migrate compose",
+    "db:lint": "forge db lint",
+    "db:migrate": "forge db migrate",
+    "db:reset": "forge db reset --expect auth-forge",
+    "db:restore": "forge db restore",
+    "db:schema:check": "forge db schema check",
+    "db:seed": "forge db seed apply",
+    "db:status": "forge db migrate status",
+    "db:types": "forge db types",
+    "dev": "bun run build:assets && forge cf dev",
+    "dev:forge": "test -d /src/forge || { echo \"dev:forge: /src/forge is not available — nothing synced\" >&2; exit 0; }; bun run /src/forge/src/tooling/dev/sync.ts",
+    "fix": "forge verify --fix",
+    "gen:env": "forge cf gen env",
+    "lint": "forge verify --only lint",
+    "test": "bun test",
+    "test:browser": "playwright test --project=chromium",
+    "test:workerd": "playwright test --project=workerd",
+    "types:assets": "forge verify --only types:assets",
+    "verify": "forge verify",
+    "verify:scheduled": "forge verify --tier scheduled",
+    "verify:static": "forge verify --tier static",
+    "verify:unit": "forge verify --tier unit"
+  },
+  "dependencies": {
+    "@y-core/forge": "https://pkg-forge.ysite.workers.dev/v0.8.4/y-core-forge-0.8.4.tgz"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "@socketsecurity/bun-security-scanner": "^1.1.3",
+    "@tailwindcss/cli": "^4.3.5",
+    "esbuild": "^0.28.2",
+    "oxlint": "1.94.0",
+    "oxlint-tsgolint": "7.0.2007",
+    "sharp": "^0.35.5",
+    "tailwindcss": "^4.3.5",
+    "wrangler": "^4.164.0"
+  },
+  "overrides": {
+    "ws": "^8.20.1"
+  },
+  "engines": {
+    "bun": ">=1.4.4"
+  },
+  "warden": {
+    "kind": "apps"
+  }
+}

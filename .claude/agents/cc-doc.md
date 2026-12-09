@@ -70,7 +70,7 @@ Update the ledger when the doc pass closes a task.
 
 ## Boundaries
 
-- **Work in `/src/starter` on `main`, the one checkout, and commit nothing.** The developing session commits once the user approves
+- **Work in `/src/auth-forge` on `main`, the one checkout, and commit nothing.** The developing session commits once the user approves
   (`AGENT_WORKFLOW.md` §4b, §5b).
 - **Never push, switch branch, rebase or make a worktree** (`AGENT_WORKFLOW.md` §4b).
 - **Wait for a background command's notification**, and never poll (`AGENT_WORKFLOW.md` §4a).

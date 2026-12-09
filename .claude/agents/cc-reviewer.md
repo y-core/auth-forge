@@ -42,7 +42,7 @@ use. If only another repository can check a clause, name the clause in the verdi
 
 ## Review in place
 
-Review in `/src/starter`, the one checkout, as it stands (`AGENT_WORKFLOW.md` §5b). There is no worktree to make and nothing to install.
+Review in `/src/auth-forge`, the one checkout, as it stands (`AGENT_WORKFLOW.md` §5b). There is no worktree to make and nothing to install.
 
 **Check the scope first.** For `uncommitted`, `git status --short` lists changes; for `HEAD~<n>..HEAD`, `git status --short` prints nothing and `git
 log --oneline HEAD~<n>..HEAD` prints `<n>` commits. If the check fails, the handoff is stale for that task: name it on the `note:` line, leave the

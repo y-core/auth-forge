@@ -1,0 +1,54 @@
+{
+  "version": 6,
+  "desired": {
+    "@y-core/forge/auth/schema.sql": "9a563765b3e6f6b5962e33386bc797fa5a472fc05c9b90e468bf2c0d3c8963a8",
+    "@y-core/forge/auth/issuer/schema.sql": "5712bfcaccd1aff6b8a0c8702d460ed7789dfdf129836ff5eab7a75995b6d4d2"
+  },
+  "declared": {
+    "@y-core/forge/auth/schema.sql": [
+      "auth_access_tokens",
+      "auth_access_tokens_lapsed",
+      "auth_access_tokens_token_hash",
+      "auth_access_tokens_user_id",
+      "auth_challenges",
+      "auth_challenges_expires_at",
+      "auth_credentials",
+      "auth_credentials_credential_id",
+      "auth_credentials_user_id",
+      "auth_factors",
+      "auth_factors_user_kind",
+      "auth_identity_links",
+      "auth_identity_links_provider_subject",
+      "auth_identity_links_user_id",
+      "auth_nonces",
+      "auth_nonces_expires_at",
+      "auth_otp_budget",
+      "auth_otp_state",
+      "auth_recovery_codes",
+      "auth_recovery_codes_user_hash",
+      "auth_security_events",
+      "auth_security_events_user_id",
+      "auth_sessions",
+      "auth_sessions_expires_at",
+      "auth_sessions_user_id",
+      "auth_user_tombstones",
+      "auth_users",
+      "auth_users_active_admin",
+      "auth_users_email_key",
+      "auth_users_tombstone",
+      "auth_users_unverified_created_at",
+      "auth_users_webauthn_id"
+    ],
+    "@y-core/forge/auth/issuer/schema.sql": [
+      "auth_client_grants",
+      "auth_client_grants_client_id",
+      "auth_client_sessions",
+      "auth_client_sessions_client_id",
+      "auth_client_sessions_id",
+      "auth_client_sessions_parent_id",
+      "auth_clients",
+      "auth_clients_slug"
+    ]
+  },
+  "migrationsDigest": "73e9ee61c9c4cc01ce8e27d0f1aaf03a2b12c1c458bd52624c1c7e23b735ed8d"
+}

@@ -75,7 +75,7 @@ skill's. If testing reveals an architecture problem, re-plan rather than let `cc
 ## Boundaries
 
 - **Write plans, not code.** `Write` is for probes, and every probe is deleted before you return.
-- **Work in `/src/starter` on `main`, the one checkout, and commit nothing.** The developing session commits once the user approves
+- **Work in `/src/auth-forge` on `main`, the one checkout, and commit nothing.** The developing session commits once the user approves
   (`AGENT_WORKFLOW.md` §4b, §5b).
 - **Never push, switch branch, rebase or make a worktree** (`AGENT_WORKFLOW.md` §4b).
 - **Delegate only a sizeable independent survey**, and read what comes back. Never delegate the placement decision (`AGENT_WORKFLOW.md` §4a).

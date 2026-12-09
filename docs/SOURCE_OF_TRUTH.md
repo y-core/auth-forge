@@ -1,0 +1,55 @@
+---
+title: Source of truth
+description: "The register of which file owns each fact about this Worker, so prose in docs/ or CLAUDE.md cites the file and restates none of it."
+---
+
+# Source of truth
+
+> The register of _fact owned_ against _file that owns it_ for this Worker. A file named here is authoritative over any prose about the same fact
+> in `docs/` or `CLAUDE.md`, and a document that contradicts it is wrong by default. The register carries no rules of its own.
+>
+> Reader: a developer or agent who is about to state a binding, a limit, a route or a flow in prose, and needs the file to cite instead.
+>
+> Defers to: `AGENT_GUIDE.md` §8 for what the register is and what makes a good row; `FORGE_CONSUMPTION.md` §3c for where a change to a
+> forge-owned fact goes.
+
+---
+
+## 0. Quick Reference
+
+- §1 Facts this repository owns: each fact this Worker decides, and the one file that decides it
+- §2 Facts forge owns for this host: the auth protocol and its tables, owned by the installed library
+
+---
+
+## 1. Facts this repository owns
+
+| Fact owned | File that owns it |
+| --- | --- |
+| The Worker's bindings, vars, required secrets, cron trigger, and each rate-limit binding's limit and period | `wrangler.jsonc` |
+| The binding and var types | `src/app/env.schema.ts`, generated from `wrangler.jsonc` by `forge cf gen env` |
+| The vars a deployment may leave unset | `config/env.config.ts` |
+| Each secret's kind, source and schema, and the lifetimes a key rotation waits out | `src/app/secrets.ts` |
+| The config schema, the canonical origin, the production security-header policy, the origin allowlist and the deep health check's access | `src/app/config.ts` |
+| The development CSP additions, and the alias that selects them | `src/app/relax.dev.ts`, `src/app/relax.strict.ts`, `package.json` `imports` |
+| The global middleware chain and its log redaction | `src/app/middleware.ts` |
+| The composition root, and the order of middleware, routes and assets | `src/worker.ts` |
+| This Worker's own route paths and methods | `src/routes.ts` |
+| What the gate runs, and the tiers that list each step | `config/steps.config.ts` |
+| Which schemas compose the database and in what order, and where its seeds, migrations and snapshot live | `config/db.config.ts` |
+| The site's origin, its served pages, its robots rules and its zone allow-list | `config/site.config.ts` |
+| The asset build's stylesheet, sprite and public paths | `config/assets.config.ts`, `config/paths.ts` |
+| The session storage, which rate-limit binding covers each guard group and why, the CSP `form-action` posture, first administrator, logging, purge, hostname and RP ID this host chose | `docs/AUTH_HOST.md` |
+
+---
+
+## 2. Facts forge owns for this host
+
+| Fact owned | File that owns it |
+| --- | --- |
+| The sign-in flows, second factors and recovery codes | `@y-core/forge/auth` |
+| The sign-in, account and admin routes and pages | `@y-core/forge/auth/web` |
+| The code+PKCE exchange, client grants, the back-channel methods and the clients and grants pages | `@y-core/forge/auth/issuer` |
+| The auth tables and the issuer tables | `@y-core/forge/auth/schema.sql`, `@y-core/forge/auth/issuer/schema.sql` |
+
+These facts are edited in forge's source, `/src/forge/src/auth`, and never in this repository.

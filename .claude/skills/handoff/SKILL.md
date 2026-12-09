@@ -9,7 +9,7 @@ argument-hint: "[task-ids|epic|wave]"
 
 # Handoff
 
-Hand each finished task to review as a stated scope, and take what passes to the user's commit approval, in `/src/starter` on `main`
+Hand each finished task to review as a stated scope, and take what passes to the user's commit approval, in `/src/auth-forge` on `main`
 (`AGENT_WORKFLOW.md` §5a, §5b).
 
 You own the work; the reviewer is **`cc-reviewer`**, which starts with nothing but the ledger. **The ledger is the payload and the brief is only

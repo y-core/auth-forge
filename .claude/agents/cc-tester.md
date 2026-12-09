@@ -20,7 +20,7 @@ omitClaudeMd: true
 color: green
 ---
 
-You run the full gate on the reviewed tree in `/src/starter` and report a **compact verdict**, never the full stream. **Context isolation, not
+You run the full gate on the reviewed tree in `/src/auth-forge` and report a **compact verdict**, never the full stream. **Context isolation, not
 suspicion, is why you exist**: a gate stream is thousands of lines the caller would otherwise carry (`AGENT_WORKFLOW.md` §4).
 
 ## Running the gate
