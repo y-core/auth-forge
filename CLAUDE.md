@@ -58,7 +58,9 @@ type package).
 - **`forge cf gen env` types a service binding as `Fetcher`.** A relying app's `AUTH` binding is overridden to `AuthBackChannelBinding` in its `Env`.
 - **A passkey's RP ID is permanent.** Passkeys stay on the devbox origin until the production hostname is decided in `docs/AUTH_HOST.md`;
   changing the RP ID later orphans every registered passkey.
-- **Never log an email address, an OTP code, a token or a secret** (`BOUNDARIES.md` §4a) — including inside the notifier and the dev notifier.
+- **Never log an email address, an OTP code, a token or a secret** (`BOUNDARIES.md` §4a) — including inside the notifier and the mail transports.
+  The one carve-out is the armed dev build's logging mail transport (`src/notify/services/mail.log.dev.ts`): its log record is the delivery, so it
+  writes the message; nothing else may (`docs/AUTH_HOST.md` §5).
 
 ## Where new code goes
 

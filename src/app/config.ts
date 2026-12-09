@@ -23,6 +23,7 @@ export const securityHeaders: SecurityHeadersOptions = {
 
 const appKey = secret("APP_KEY");
 const healthSecret = secret("HEALTH_SECRET");
+const emailApiKey = secret("EMAIL_API_KEY");
 
 export const AppConfigSchema = v.object({
   site: v.object({
@@ -35,11 +36,18 @@ export const AppConfigSchema = v.object({
     ),
   }),
   security: v.object({ appKey: appKey.schema, healthSecret: healthSecret.schema }),
+  mail: v.object({
+    apiKey: emailApiKey.schema,
+    apiUrl: v.pipe(v.string(), v.url()),
+    from: v.pipe(v.string(), v.email()),
+    senderName: v.pipe(v.string(), v.minLength(1)),
+  }),
 });
 
 export const appConfig = {
   site: { url: createEnvRef("SITE_ORIGIN"), indexable: createEnvRef("SITE_INDEXABLE") },
   security: { appKey, healthSecret },
+  mail: { apiKey: emailApiKey, apiUrl: "https://api.mailchannels.net/tx/v1/send", from: createEnvRef("EMAIL_FROM"), senderName: "Fleet sign-in" },
 };
 
 // `AppConfigSchema` stays on `v.object` rather than `strictObject`: it parses the Worker's environment bindings, not untrusted

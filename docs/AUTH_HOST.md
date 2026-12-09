@@ -23,7 +23,7 @@ description: "The auth host's local rulings: session storage, rate limits, the C
 - §2 Rate limits for each guard group: which limiter covers which routes, and why an absent one refuses
 - §3 CSP `form-action` posture for redirects: the directive forge fixes, and the redirect chains it puts at risk
 - §4 First administrator through the approval code: how the first admin is claimed, and what the secret leaves open
-- §5 Logging excludes addresses, codes and secrets: the notifiers are held to the same rule as every other log
+- §5 Logging excludes addresses, codes and secrets: the notifiers are held to the same rule as every other log, bar the armed dev build's mail log
 - §6 Hourly purge of expired auth rows: the cadence, where forge lists what the purge removes, and what it leaves
 - §7 Hostname and passkey RP ID: passkeys stay on the devbox host until the production hostname is decided
 
@@ -102,6 +102,12 @@ again if every administrator is gone. Retiring it means that only an administrat
 **`BOUNDARIES.md` §4a binds every log this Worker writes, the notifier's and the development notifier's included.** A message to an account holder
 carries the address, and may carry an emailed code or a single-use link. The notifiers are the code that holds all three at once, so they are
 where a leak would start.
+
+**The one exception is the logging mail transport, in the armed development build only.** There nothing delivers mail, so writing the message
+to the log channel is its delivery: the record carries the recipient, the subject and the text, code and link included. `#app/relax` selects that
+transport only where `isDevBuildArmed` accepts the build, and a production bundle holds no module that could write it
+(`APP_ARCHITECTURE.md` §1c). No other code shall log a message's address, code or link, the notifier and the MailChannels transport included:
+the notifier logs the message's kind and outcome, and the transport logs a failure by its HTTP status.
 
 **No log shall capture a request's `Cookie` header.** Under cookie storage it carries the session token and the address a visitor typed (§1,
 `AUTH_MOUNTING.md` §1).

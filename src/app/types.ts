@@ -5,6 +5,7 @@ import type { SecurityHeadersOptions } from "@y-core/forge/security";
 import type { NavContribution, NavState, PrimaryNav } from "@y-core/forge/ui/chrome";
 import type { v } from "@y-core/forge/validation";
 
+import type { MailTransportFactory } from "../notify/services/mail";
 import type { AppConfigSchema } from "./config";
 import type { Env } from "./env.schema";
 
@@ -37,9 +38,11 @@ export type AppLogChannels = (env: AppEnv) => LogChannel[];
 /** The request context every controller, guard and view of this app receives. @public */
 export type AppContext = ForgeAppContext<AppEnv, Record<string, string>, AppConfig>;
 
-/** What `#app/relax` adds to the app, which every build but `forge cf dev` resolves to nothing. @public */
+/** What `#app/relax` supplies the app, which every build but `forge cf dev` resolves to the strict wiring. @public */
 export interface DevWiring {
   csp: Partial<SecurityHeadersOptions>;
+  /** Builds the transport every mail this app sends goes through. */
+  mail: MailTransportFactory;
   /** Registers dev-only routes, ahead of the asset catch-all. */
   mount?: ((app: Forge<AppEnv>) => void) | undefined;
   /** The bar links to the routes `mount` registers. */
