@@ -14,13 +14,14 @@ import { configStore, monitorAccess, resolveCsrfRing, securityHeaders } from "./
 import { createEmailChangeConfirmGuards, registerMiddleware } from "./app/middleware";
 import type { AppEnv, AppLogChannels } from "./app/types";
 import { createAuthHost } from "./auth/app/auth";
+import type { AuthHost } from "./auth/app/auth";
 import { createEmailChangeConfirmController } from "./controllers/email-change-confirm";
 import { routes } from "./routes";
 import { createDocumentShell } from "./views/shell";
 
 const productionChannels: AppLogChannels = () => [createConsoleChannel()];
 
-/** Builds the Forge app and the back channel's service against the given CSP, widened by whatever `#app/relax` resolves to, logging to `logChannels`. */
+/** Builds the Forge app, the back channel's service and the scheduled purge against the given CSP, widened by whatever `#app/relax` resolves to, logging to `logChannels`. */
 export function createWorker(security: SecurityHeadersOptions, logChannels: AppLogChannels = productionChannels) {
   const wiring = devWiring();
   const authHost = createAuthHost(wiring, logChannels, routes.emailChangeConfirm.href());
@@ -57,7 +58,7 @@ export function createWorker(security: SecurityHeadersOptions, logChannels: AppL
   authHost.register(app);
   wiring.mount?.(app);
   applyAssets(app);
-  return { app, backChannel: authHost.backChannel };
+  return { app, backChannel: authHost.backChannel, purge: authHost.purge };
 }
 
 const worker = createWorker(securityHeaders);
@@ -65,16 +66,17 @@ const worker = createWorker(securityHeaders);
 /** The production app, exported by name so tests can reach `app.request` without the module wrapper. */
 export const app = worker.app;
 
-/** Wraps an app as the module a Wrangler entry point exports. */
-export function createWorkerModule(forge: Forge<AppEnv>) {
+/** Wraps an app and the auth purge as the module a Wrangler entry point exports, the purge running on each cron trigger. */
+export function createWorkerModule(forge: Forge<AppEnv>, purge: AuthHost["purge"]) {
   return {
     // A module object rather than the app itself: `fetch` is a method on the Forge instance, so it is
     // bound here.
     fetch: (request: Request, env: AppEnv, ctx: ExecutionContext) => forge.fetch(request, env, ctx),
+    scheduled: (controller: ScheduledController, env: AppEnv) => purge(env, controller.scheduledTime),
   };
 }
 
-const workerModule: ExportedHandler<AppEnv> = createWorkerModule(app);
+const workerModule: ExportedHandler<AppEnv> = createWorkerModule(app, worker.purge);
 
 export default workerModule;
 

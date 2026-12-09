@@ -1,6 +1,7 @@
 import { CoreIcon } from "@assets";
 import type { Forge, MiddlewareContribution } from "@y-core/forge/app";
-import type { AuthSecondFactorRequirement } from "@y-core/forge/auth";
+import { AUTH_SECOND_FACTORS, purgeAuthEphemera, purgeStaleTotpSecrets } from "@y-core/forge/auth";
+import type { AuthSecondFactorRequirement, TotpSecretPurgeOptions } from "@y-core/forge/auth";
 import {
   createAuthBackChannelService,
   createAuthClientGrantStore,
@@ -29,14 +30,24 @@ import {
 } from "@y-core/forge/auth/web";
 import type { AuthRequestServicesResolver, AuthSecondFactorOffers, AuthWebOptions } from "@y-core/forge/auth/web";
 import type { AppContext } from "@y-core/forge/context";
+import { createLogger } from "@y-core/forge/logging";
 import { createAnonymousSession } from "@y-core/forge/session";
 import { createD1Client } from "@y-core/forge/storage/db";
 
-import { adminLimit, authLimit, configStore, frontLimit, originPolicy, resolveAuthRing, resolveCsrfRing } from "../../app/config";
+import {
+  adminLimit,
+  authLimit,
+  configStore,
+  frontLimit,
+  originPolicy,
+  resolveAuthRing,
+  resolveCsrfRing,
+  TOTP_SECRET_IDLE_MS,
+} from "../../app/config";
 import type { AppEnv, AppLogChannels, DevWiring } from "../../app/types";
 import { createAuthNotifier } from "../../notify/services/auth-notifier";
 
-/** The auth host as the composition root mounts it: its chain contributions, its routes and the back channel's service. */
+/** The auth host as the composition root mounts it: its chain contributions, its routes, the back channel's service and the scheduled purge. */
 export interface AuthHost {
   /** The session, `resolveAuth` and every guard group, passed to `registerMiddleware` in this order. */
   readonly contributions: readonly MiddlewareContribution<AppEnv>[];
@@ -44,6 +55,8 @@ export interface AuthHost {
   readonly register: (app: Forge<AppEnv>) => void;
   readonly backChannel: AuthBackChannelService<AppEnv>;
   readonly services: AuthRequestServicesResolver<AppEnv>;
+  /** Purges the auth rows lapsed at `at` and the stale authenticator-app secrets, throwing on any store failure. */
+  readonly purge: (env: AppEnv, at: number) => Promise<void>;
 }
 
 const authMap = defineAuthRoutes("/auth");
@@ -70,6 +83,27 @@ function secondFactorOffers(passkey: AuthSecondFactorRequirement | null): AuthSe
   };
 }
 
+// The scheduled handler has no request to build factor services from, so the purge reads the kinds off the request-time offers.
+function listOfferedFactors(offers: AuthSecondFactorOffers<AppEnv>): TotpSecretPurgeOptions["factors"] {
+  const offered = AUTH_SECOND_FACTORS.filter((kind) => offers[kind] !== undefined);
+  return { offered, mandatory: offered.filter((kind) => offers[kind]?.requirement === "mandatory") };
+}
+
+function createAuthPurge(offers: AuthSecondFactorOffers<AppEnv>, logChannels: AppLogChannels): AuthHost["purge"] {
+  const factors = listOfferedFactors(offers);
+  return async (env, at) => {
+    const db = createD1Client(env.DB);
+    const logger = createLogger("auth", { channels: logChannels(env) });
+    const ephemera = await purgeAuthEphemera(db, at);
+    if (!ephemera.ok) throw ephemera.error;
+    logger.info("auth.purge.ephemera", { ...ephemera.data });
+    const secrets = await purgeStaleTotpSecrets(db, at, { keys: await resolveAuthRing(env), idleForMs: TOTP_SECRET_IDLE_MS, factors });
+    if (!secrets.ok) throw secrets.error;
+    logger.info("auth.purge.totp", { ...secrets.data });
+    await logger.flush();
+  };
+}
+
 function issuerStores(c: AppContext<AppEnv>): AuthIssuerStores & AuthIssuerAdminStores {
   const db = createD1Client(c.env.DB);
   return { clients: createAuthClientStore(db), grants: createAuthClientGrantStore(db), codes: createAuthCodeStore(db) };
@@ -77,6 +111,7 @@ function issuerStores(c: AppContext<AppEnv>): AuthIssuerStores & AuthIssuerAdmin
 
 /** Builds the auth host over the build's mail transport and passkey offer, logging to `logChannels` and mailing links to `confirmPath`. */
 export function createAuthHost(wiring: Pick<DevWiring, "mail" | "passkey">, logChannels: AppLogChannels, confirmPath: string): AuthHost {
+  const offers = secondFactorOffers(wiring.passkey);
   const resolveServices = createAuthRequestServices<AppEnv>({
     auth: { ring: resolveAuthRing },
     db: (c) => createD1Client(c.env.DB),
@@ -87,7 +122,7 @@ export function createAuthHost(wiring: Pick<DevWiring, "mail" | "passkey">, logC
     defer: (c) => (work) => c.executionCtx.waitUntil(work),
     confirmUrl: (c, token) => `${configStore.get(c.env).site.url.origin}${confirmPath}?token=${encodeURIComponent(token)}`,
     unlockUrl: (c, token) => `${configStore.get(c.env).site.url.origin}${paths.auth.unlock({ token })}`,
-    secondFactors: secondFactorOffers(wiring.passkey),
+    secondFactors: offers,
   });
   const options: AuthWebOptions<AppEnv> = { resolveServices, paths, icon: CoreIcon, settledPath: paths.account.factors(), turnstile: {} };
   const identity = { services: resolveServices, signinPath: paths.auth.signin() };
@@ -131,5 +166,6 @@ export function createAuthHost(wiring: Pick<DevWiring, "mail" | "passkey">, logC
     },
     backChannel: createAuthBackChannelService<AppEnv>({ db: (env) => createD1Client(env.DB), services: resolveServices }),
     services: resolveServices,
+    purge: createAuthPurge(offers, logChannels),
   };
 }

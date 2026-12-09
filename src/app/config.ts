@@ -70,6 +70,9 @@ export const resolveCsrfRing: KeyRingResolver<AppEnv> = (bindings) => importKeyR
 /** The `AUTH_KEY` ring every auth token, session and back-channel credential is signed and verified with. */
 export const resolveAuthRing: KeyRingResolver<AppEnv> = (env) => importAuthKeyRing(configStore.get(env).security.authKey);
 
+/** How long an authenticator-app secret sealed under a retired `AUTH_KEY` goes unverified before the scheduled purge may drop it — 90 days. */
+export const TOTP_SECRET_IDLE_MS = 90 * 86_400_000;
+
 /** The sign-in, verify and enroll pages' limit, keyed per client IP and route. */
 export const authLimit: RateLimitOptions<AppEnv> = { binding: "AUTH_LIMITER" satisfies keyof typeof RATELIMITS, keySuffix: deriveRouteKeySuffix };
 

@@ -133,6 +133,10 @@ before the purge reclaims its space. Each run deletes a bounded number of rows, 
 each run deletes is forge's: the TSDoc of `purgeAuthEphemera` and `purgeStaleTotpSecrets`, both exported from `@y-core/forge/auth`, owns the
 list.
 
+**The authenticator-app purge shall use an idle period of 90 days.** The value is `TOTP_SECRET_IDLE_MS` in `src/app/config.ts`; which
+secrets it drops is forge's, in the TSDoc of `purgeStaleTotpSecrets`. The purge is allowed only because the authenticator app is mandatory (§7),
+so an owner whose secret is dropped is sent to re-enroll.
+
 **A client session needs no purge of its own.** It references its parent session row with `ON DELETE CASCADE`, so the purge of the parent deletes
 it.
 
