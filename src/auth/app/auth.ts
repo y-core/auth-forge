@@ -9,8 +9,6 @@ import {
   createAuthCodeStore,
   createAuthIssuerAdminGuards,
   createAuthIssuerGuards,
-  defineAuthIssuerAdminRoutes,
-  defineAuthIssuerRoutes,
   registerAuthIssuer,
   registerAuthIssuerAdmin,
 } from "@y-core/forge/auth/issuer";
@@ -19,9 +17,6 @@ import {
   createAuthGuards,
   createAuthPaths,
   createAuthRequestServices,
-  defineAccountRoutes,
-  defineAdminRoutes,
-  defineAuthRoutes,
   listAuthEnrollmentPaths,
   registerAccount,
   registerAdmin,
@@ -46,6 +41,7 @@ import {
 } from "../../app/config";
 import type { AppEnv, AppLogChannels, DevWiring } from "../../app/types";
 import { createAuthNotifier } from "../../notify/services/auth-notifier";
+import { accountMap, adminMap, authMap, issuerAdminMap, issuerMap } from "./routes";
 
 /** The auth host as the composition root mounts it: its chain contributions, its routes, the back channel's service and the scheduled purge. */
 export interface AuthHost {
@@ -59,11 +55,6 @@ export interface AuthHost {
   readonly purge: (env: AppEnv, at: number) => Promise<void>;
 }
 
-const authMap = defineAuthRoutes("/auth");
-const accountMap = defineAccountRoutes("/account");
-const adminMap = defineAdminRoutes("/admin");
-const issuerMap = defineAuthIssuerRoutes("/");
-const issuerAdminMap = defineAuthIssuerAdminRoutes("/admin");
 const paths = { auth: createAuthPaths(authMap), account: createAuthPaths(accountMap), admin: createAuthPaths(adminMap) };
 
 // The authenticator app comes first: forge owes the offers in the order they are written.

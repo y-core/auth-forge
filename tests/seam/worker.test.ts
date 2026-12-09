@@ -1,11 +1,17 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "bun:test";
+import { spawnSync } from "node:child_process";
+import process from "node:process";
+import { fileURLToPath } from "node:url";
 
+import { Forge } from "@y-core/forge/app";
 import { AUTH_UNVERIFIED_USER_TTL_MS } from "@y-core/forge/auth";
 import { createAuthCodeStore } from "@y-core/forge/auth/issuer";
+import { createRouter, Route } from "@y-core/forge/router";
 import { createD1Client } from "@y-core/forge/storage/db";
 import { captureLogs, createFakeAuthD1, createMockExecutionContext } from "@y-core/forge/testing";
 import { openBunD1 } from "@y-core/forge/testing/d1/bun";
 import type { TestD1 } from "@y-core/forge/testing/d1/bun";
+import { matchesAllowExpression } from "@y-core/forge/testing/zone";
 
 import { securityHeaders } from "../../src/app/config";
 import type { AppEnv, AppLogChannels } from "../../src/app/types";
@@ -131,5 +137,128 @@ describe("scheduled", () => {
       code: "unavailable",
       message: 'auth store unavailable during "factors.purgeStaleTotpSecrets"',
     });
+  });
+});
+
+type MapTarget = Parameters<Forge<AppEnv>["map"]>[0];
+
+function recordMapTargets(): MapTarget[] {
+  const targets: MapTarget[] = [];
+  const map = Forge.prototype.map;
+  Forge.prototype.map = function (this: Forge, ...args: Parameters<Forge["map"]>) {
+    targets.push(args[0]);
+    return map.apply(this, args);
+  } as Forge["map"];
+  try {
+    createWorker(securityHeaders, quietChannels);
+  } finally {
+    Forge.prototype.map = map;
+  }
+  return targets;
+}
+
+function routePatterns(target: unknown): string[] {
+  if (target instanceof Route) return [target.pattern.source];
+  if (typeof target !== "object" || target === null) return [];
+  return Object.values(target).flatMap(routePatterns);
+}
+
+// A concrete request path: each `:param` segment filled with an id-shaped value.
+function requestPath(pattern: string): string {
+  return pattern.replace(/:\w+/g, STALE_ID);
+}
+
+// fetch-router decides, as it does for the app, which pattern answers a path.
+function answeredBy(patterns: readonly string[]): (path: string) => Promise<boolean> {
+  const router = createRouter();
+  for (const pattern of new Set(patterns)) router.map(new Route("ANY", pattern), () => new Response(null, { status: 204 }));
+  return async (path) => (await router.fetch(`https://auth.example.test${path}`)).status === 204;
+}
+
+const ZONE_ID = "0123456789abcdef0123456789abcdef";
+
+interface ZoneReport {
+  zone: string;
+  phases: { phase: string; desired: { expression: string }[]; error?: string }[];
+}
+
+interface ZonePlan {
+  report: ZoneReport;
+  requested: string[];
+}
+
+// A zone that holds no rules yet makes the report carry every rule forge would write.
+function planZone(): ZonePlan {
+  const root = fileURLToPath(new URL("../..", import.meta.url));
+  const forge = fileURLToPath(new URL("../../node_modules/.bin/forge", import.meta.url));
+  const preload = fileURLToPath(new URL("./cloudflare-api.preload.ts", import.meta.url));
+  const run = spawnSync(process.execPath, ["--preload", preload, forge, "cf", "sync", "zone", "--json", "--zone-id", ZONE_ID], {
+    cwd: root,
+    env: { ...process.env, CLOUDFLARE_API_TOKEN: "test-cloudflare-api-token", CLOUDFLARE_ZONE_ID: undefined },
+    encoding: "utf8",
+  });
+  if (run.status !== 0) throw new Error(`forge cf sync zone exited ${String(run.status)}: ${run.stderr}`);
+  const requested = run.stderr.split("\n").flatMap((line) => (line.startsWith("requested ") ? [line.slice("requested ".length)] : []));
+  return { report: JSON.parse(run.stdout) as ZoneReport, requested };
+}
+
+// `matchesAllowExpression` evaluates path clauses only, so the rule's `http.host` envelope comes off first.
+function allowedPaths(report: ZoneReport): string {
+  const firewall = report.phases.find((phase) => phase.phase === "http_request_firewall_custom");
+  const expression = firewall?.desired[0]?.expression ?? "";
+  const open = `(http.host eq ${JSON.stringify(report.zone)} and not (`;
+  if (!expression.startsWith(open) || !expression.endsWith("))")) throw new Error(`not an allow-list rule: ${expression}`);
+  return expression.slice(open.length, -2);
+}
+
+async function asyncFilter<T>(items: readonly T[], keep: (item: T) => Promise<boolean>): Promise<T[]> {
+  const kept = await Promise.all(items.map(keep));
+  return items.filter((_, i) => kept[i]);
+}
+
+describe("the zone allow-list forge plans from the site config", () => {
+  const targets = recordMapTargets();
+  const routes = targets.filter((target) => typeof target !== "string");
+  const patterns = routes.flatMap(routePatterns);
+  const paths = [...new Set(patterns.map(requestPath))];
+  const answered = answeredBy(patterns);
+  let planned: ZonePlan;
+
+  beforeAll(() => {
+    planned = planZone();
+  });
+
+  it("maps no route by bare pattern but forge's asset catch-all, which the zone admits by prefix", () => {
+    expect(targets.filter((target) => typeof target === "string")).toEqual(["*"]);
+  });
+
+  it("finds a route in every map the composition root mounts", () => {
+    expect(routes.filter((target) => routePatterns(target).length === 0)).toEqual([]);
+  });
+
+  it("is planned by reading each phase of the zone, and writing nothing", () => {
+    expect(planned.report.phases.map((phase) => phase.error)).toEqual([undefined, undefined]);
+    expect(planned.requested).toEqual([
+      `GET zones/${ZONE_ID}/rulesets/phases/http_request_firewall_custom/entrypoint`,
+      `GET zones/${ZONE_ID}/rulesets/phases/http_request_dynamic_redirect/entrypoint`,
+    ]);
+  });
+
+  it("admits a request path for every route the composition root maps", async () => {
+    const expression = allowedPaths(planned.report);
+
+    expect(await asyncFilter(paths, async (path) => !(await answered(path)))).toEqual([]);
+    expect(paths.filter((path) => !matchesAllowExpression(expression, path))).toEqual([]);
+  });
+
+  it("refuses a path one segment below a mapped path that no route answers", async () => {
+    const expression = allowedPaths(planned.report);
+    const unrouted = await asyncFilter(
+      paths.map((path) => `${path}/unrouted`),
+      async (path) => !(await answered(path)),
+    );
+
+    expect(unrouted).not.toEqual([]);
+    expect(unrouted.filter((path) => matchesAllowExpression(expression, path))).toEqual([]);
   });
 });
