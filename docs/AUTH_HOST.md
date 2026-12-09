@@ -25,7 +25,7 @@ description: "The auth host's local rulings: session storage, rate limits, the C
 - §4 First administrator through the approval code: how the first admin is claimed, and what the secret leaves open
 - §5 Logging excludes addresses, codes and secrets: the notifiers are held to the same rule as every other log, bar the armed dev build's mail log
 - §6 Hourly purge of expired auth rows: the cadence, where forge lists what the purge removes, and what it leaves
-- §7 Hostname and passkey RP ID: passkeys stay on the devbox host until the production hostname is decided
+- §7 Hostname and passkey RP ID: only the armed development build offers passkeys, and the settled paths name the account factors page
 
 ---
 
@@ -52,21 +52,29 @@ period are set in `wrangler.jsonc`'s `ratelimits`, and this document repeats nei
 
 | Binding | Groups | Routes |
 | --- | --- | --- |
-| `AUTH_LIMITER` | `auth`, and every keyless group under it, in `createAuthGuards` | Sign-in, sign-up, verification, enrollment and unlock, under `registerAuth` |
-| `FRONT_LIMITER` | The front channel, in `createAuthIssuerGuards` | `/authorize` and the `/signout` pair, under `registerAuthIssuer` |
-| `ADMIN_LIMITER` | `admin` in `createAuthGuards`, and `createAuthIssuerAdminGuards` | User management and elevation under `registerAdmin`, and the clients and grants pages under `registerAuthIssuerAdmin` |
+| `AUTH_LIMITER` | `auth` in `createAuthGuards`, inherited by `auth.verify`, `auth.verify.ceremony`, `auth.enroll` and `auth.enroll.ceremony` | Sign-in, sign-up, sign-out, verification, enrollment and unlock, under `registerAuth` |
+| `FRONT_LIMITER` | `account` in `createAuthGuards`, inherited by `account.passkeyCeremony`; the front channel, in `createAuthIssuerGuards` | The account pages under `registerAccount`, and `/authorize` and the `/signout` pair under `registerAuthIssuer` |
+| `ADMIN_LIMITER` | `admin` in `createAuthGuards`, inherited by `admin.users` and `admin.elevate`; `createAuthIssuerAdminGuards` | User management and elevation under `registerAdmin`, and the clients and grants pages under `registerAuthIssuerAdmin` |
 
-**A limit counts per client IP and per route, not per group.** A keyless group inherits its nearest keyed ancestor's limit, keyed per route
-(`AUTH_MOUNTING.md` §1), so the verification page and the enrollment page each spend a budget of their own. The group table that decides which
-routes sit under `auth` and `admin` is forge's `AUTH_ROUTE_GROUPS` (`AUTH_MOUNTING.md` §2).
+**When the approval prompt is mounted, it shall spend `AUTH_LIMITER`.** The prompt takes a guessable code, as the sign-in forms do.
+
+**A limit counts per client IP and per route, not per group.** Every policy, for a keyed group and an issuer group alike, carries forge's
+`deriveRouteKeySuffix`, so each route pattern spends a budget of its own. A group with no policy inherits its nearest keyed ancestor's, keyed
+the same way (`AUTH_MOUNTING.md` §1). The policies live in `src/app/config.ts`. The group table that decides which routes sit under `auth`,
+`account` and `admin` is forge's `AUTH_ROUTE_GROUPS` (`AUTH_MOUNTING.md` §2).
 
 **`AUTH_LIMITER` is set the tightest because each request can send mail and spend an account's guesses.** A guess budget bounds the guesses
 against one account and says nothing about a caller who asks across many (`AUTH_FLOWS.md` §8). `FRONT_LIMITER` is set the loosest because
 every fleet app sends its visitors to the front channel, for each sign-in and each step-up. The binding counts approximately and per Cloudflare
 location, so each limit brakes a hostile rate and is not a quota (`SECURITY_HARDENING.md` §4c).
 
+**`account` spends `FRONT_LIMITER` because a signed-in visitor moves between account pages freely.** The tighter budget would buy nothing
+there: every mutation on those pages already demands a fresh step-up.
+
 **An absent or failing limiter refuses the request with `503`** (`WORKERS_PLATFORM.md` §3b, `SECURITY_HARDENING.md` §4b). The auth host records
-no fail-open exception for any limiter (`BOUNDARIES.md` §5d).
+no fail-open exception for any limiter (`BOUNDARIES.md` §5d). Each limiter binding is declared to the middleware chain as optional, in
+`src/app/middleware.ts`. An absent binding therefore reaches its limiter, which answers `503` on the routes it covers, rather than failing the
+chain's binding check on every request.
 
 ## 3. CSP `form-action` posture for redirects
 
@@ -129,11 +137,14 @@ it.
 
 ## 7. Hostname and passkey RP ID
 
-**The auth host shall offer passkeys only on its devbox origin, until the production hostname is decided.** That origin is `SITE_ORIGIN` in
+**The auth host shall offer passkeys only in the armed development build, until the production hostname is decided.** `#app/relax` selects
+the passkey offer, at `optional`, only in that build, which serves the devbox origin. Every other build offers the authenticator app alone, with
+the recovery codes forge sets beside it (`AUTH_FLOWS.md` §9c). The offer set is fixed for each build. The origin is `SITE_ORIGIN` in
 `src/app/config.ts`, and the RP ID is its hostname (`AUTH_CENTRAL.md` §9).
 
 **The RP ID shall not change once a passkey exists**, because a change leaves every registered passkey unusable (`AUTH_CENTRAL.md` §9). Holding
 passkeys to the devbox origin means no production passkey exists for the decision to orphan.
 
 **A deployment that offers no passkey factor shall not land a settled visitor on the passkeys page.** That page answers `404` where no passkey
-factor is offered, so both settled paths name the account root instead (`AUTH_MOUNTING.md` §1).
+factor is offered, so both settled paths name the account factors page, `paths.account.factors()`, which every build serves
+(`AUTH_MOUNTING.md` §1). `defineAccountRoutes` defines no account root.

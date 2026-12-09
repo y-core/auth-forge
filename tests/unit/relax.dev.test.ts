@@ -57,7 +57,17 @@ describe("createDevWiring — mail", () => {
   });
 });
 
+describe("createDevWiring — passkey", () => {
+  it("offers passkey as an optional second factor", () => {
+    expect(createDevWiring().passkey).toBe("optional");
+  });
+});
+
 describe("devWiring — in a build nothing armed", () => {
+  it("offers no passkey", () => {
+    expect(devWiring().passkey).toBeNull();
+  });
+
   it("answers the strict wiring, posting mail to MailChannels rather than logging it", async () => {
     const urls = recordFetches();
     const { channel, records } = captureLogs();

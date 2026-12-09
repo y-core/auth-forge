@@ -1,10 +1,12 @@
+import { importAuthKeyRing } from "@y-core/forge/auth";
 import { createConfig, createEnvRef } from "@y-core/forge/config";
 import { importKeyRing } from "@y-core/forge/crypto/keyring";
 import type { KeyRingResolver } from "@y-core/forge/crypto/keyring";
-import type { OriginProtectionOptions, SecurityHeadersOptions } from "@y-core/forge/security";
-import { BaseUrlConfigSchema, createSharedSecretCheck, NONCE, TURNSTILE_CSP } from "@y-core/forge/security";
+import type { OriginProtectionOptions, RateLimitOptions, SecurityHeadersOptions } from "@y-core/forge/security";
+import { BaseUrlConfigSchema, createSharedSecretCheck, deriveRouteKeySuffix, NONCE, TURNSTILE_CSP } from "@y-core/forge/security";
 import { v } from "@y-core/forge/validation";
 
+import type { RATELIMITS } from "./env.schema";
 import { secret } from "./secrets";
 import type { AppEnv } from "./types";
 
@@ -22,6 +24,7 @@ export const securityHeaders: SecurityHeadersOptions = {
 };
 
 const appKey = secret("APP_KEY");
+const authKey = secret("AUTH_KEY");
 const healthSecret = secret("HEALTH_SECRET");
 const emailApiKey = secret("EMAIL_API_KEY");
 
@@ -34,8 +37,9 @@ export const AppConfigSchema = v.object({
       v.unknown(),
       v.transform((flag): boolean => flag === "true"),
     ),
+    name: v.pipe(v.string(), v.minLength(1)),
   }),
-  security: v.object({ appKey: appKey.schema, healthSecret: healthSecret.schema }),
+  security: v.object({ appKey: appKey.schema, authKey: authKey.schema, healthSecret: healthSecret.schema }),
   mail: v.object({
     apiKey: emailApiKey.schema,
     apiUrl: v.pipe(v.string(), v.url()),
@@ -45,8 +49,8 @@ export const AppConfigSchema = v.object({
 });
 
 export const appConfig = {
-  site: { url: createEnvRef("SITE_ORIGIN"), indexable: createEnvRef("SITE_INDEXABLE") },
-  security: { appKey, healthSecret },
+  site: { url: createEnvRef("SITE_ORIGIN"), indexable: createEnvRef("SITE_INDEXABLE"), name: "Fleet sign-in" },
+  security: { appKey, authKey, healthSecret },
   mail: { apiKey: emailApiKey, apiUrl: "https://api.mailchannels.net/tx/v1/send", from: createEnvRef("EMAIL_FROM"), senderName: "Fleet sign-in" },
 };
 
@@ -62,3 +66,15 @@ export const monitorAccess = createSharedSecretCheck<AppEnv>("x-health-secret", 
 
 /** The `APP_KEY` ring every CSRF guard and minter here verifies and signs with. */
 export const resolveCsrfRing: KeyRingResolver<AppEnv> = (bindings) => importKeyRing(configStore.get(bindings).security.appKey);
+
+/** The `AUTH_KEY` ring every auth token, session and back-channel credential is signed and verified with. */
+export const resolveAuthRing: KeyRingResolver<AppEnv> = (env) => importAuthKeyRing(configStore.get(env).security.authKey);
+
+/** The sign-in, verify and enroll pages' limit, keyed per client IP and route. */
+export const authLimit: RateLimitOptions<AppEnv> = { binding: "AUTH_LIMITER" satisfies keyof typeof RATELIMITS, keySuffix: deriveRouteKeySuffix };
+
+/** The account pages' and the issuer front channel's limit, keyed per client IP and route. */
+export const frontLimit: RateLimitOptions<AppEnv> = { binding: "FRONT_LIMITER" satisfies keyof typeof RATELIMITS, keySuffix: deriveRouteKeySuffix };
+
+/** The admin pages' and the issuer admin pages' limit, keyed per client IP and route. */
+export const adminLimit: RateLimitOptions<AppEnv> = { binding: "ADMIN_LIMITER" satisfies keyof typeof RATELIMITS, keySuffix: deriveRouteKeySuffix };

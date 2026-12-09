@@ -12,6 +12,12 @@ const LOG_REDACTION = defineLogRedaction({
   also: ["name", "phone", "message", "code", "sentto", "recipient", "ipaddress", "clientip", "connectingip", "forwardedfor"],
 });
 
+// Optional, so an absent limiter reaches its group's rate limit and answers 503 there, rather than
+// failing every request's binding check (`WORKERS_PLATFORM.md` §3b).
+const LIMITER_BINDINGS: MiddlewareContribution<AppEnv> = {
+  bindings: Object.keys(RATELIMITS).map((name) => ({ name, methods: ["limit"], label: "a rate-limit binding", optional: true })),
+};
+
 /** Registers the one global chain, merging every contribution into it in array order, under one CSRF policy spanning every scope. */
 export function registerMiddleware(
   app: Forge<AppEnv>,
@@ -35,7 +41,7 @@ export function registerMiddleware(
       unboundPaths: csrfScopes.flatMap((scope) => scope.unboundPaths ?? []),
       exclude: csrfScopes.flatMap((scope) => scope.exclude ?? []),
     },
-    contributions,
+    contributions: [LIMITER_BINDINGS, ...contributions],
   });
   // After the chain, so a preflight meets the groups' origin check and limit first (`UPGRADING.md` §6a).
   app.use("/api/*", createCors<AppEnv>({ origins: (env) => configStore.get(env).site.url.allowedOrigins }));

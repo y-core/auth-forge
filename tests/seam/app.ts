@@ -8,4 +8,4 @@ import { createWorker } from "../../src/worker";
 export const quietChannels: AppLogChannels = () => [createQuietChannel()];
 
 /** The production app, logging nowhere. */
-export const app = createWorker(securityHeaders, quietChannels);
+export const app = createWorker(securityHeaders, quietChannels).app;

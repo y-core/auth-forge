@@ -4,3 +4,6 @@ minimumReleaseAge = 259200
 
 [install.security]
 scanner = "@socketsecurity/bun-security-scanner"
+
+[test]
+preload = ["./tests/cloudflare-workers.ts"]

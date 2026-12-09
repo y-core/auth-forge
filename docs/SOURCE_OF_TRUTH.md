@@ -30,12 +30,15 @@ description: "The register of which file owns each fact about this Worker, so pr
 | The binding and var types | `src/app/env.schema.ts`, generated from `wrangler.jsonc` by `forge cf gen env` |
 | The vars a deployment may leave unset | `config/env.config.ts` |
 | Each secret's kind, source and schema, and the lifetimes a key rotation waits out | `src/app/secrets.ts` |
-| The config schema, the canonical origin, the production security-header policy, the origin allowlist and the deep health check's access | `src/app/config.ts` |
-| The development CSP additions, and the alias that selects them | `src/app/relax.dev.ts`, `src/app/relax.strict.ts`, `package.json` `imports` |
-| The global middleware chain and its log redaction | `src/app/middleware.ts` |
+| The config schema, the canonical origin, the site name, the production security-header policy, the origin allowlist, the deep health check's access, the auth key ring and each guard group's rate-limit policy | `src/app/config.ts` |
+| The development CSP additions, mail transport and passkey offer, and the alias that selects them | `src/app/relax.dev.ts`, `src/app/relax.strict.ts`, `package.json` `imports` |
+| The global middleware chain, its log redaction and the rate-limit binding declarations | `src/app/middleware.ts` |
 | The composition root, and the order of middleware, routes and assets | `src/worker.ts` |
+| The back channel's entrypoint and the methods it exposes | `src/worker.ts` (`AuthBackChannel`) |
+| The auth host's mount: its route maps and bases, the session, the second-factor offers, the notifier wiring and every guard contribution's options | `src/auth/app/auth.ts` |
 | This Worker's own route paths and methods | `src/routes.ts` |
 | What the gate runs, and the tiers that list each step | `config/steps.config.ts` |
+| The runtime-module fakes the test runner preloads | `tests/cloudflare-workers.ts`, `bunfig.toml` |
 | Which schemas compose the database and in what order, and where its seeds, migrations and snapshot live | `config/db.config.ts` |
 | The site's origin, its served pages, its robots rules and its zone allow-list | `config/site.config.ts` |
 | The asset build's stylesheet, sprite and public paths | `config/assets.config.ts`, `config/paths.ts` |
