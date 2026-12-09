@@ -261,4 +261,11 @@ describe("the zone allow-list forge plans from the site config", () => {
     expect(unrouted).not.toEqual([]);
     expect(unrouted.filter((path) => matchesAllowExpression(expression, path))).toEqual([]);
   });
+
+  it("admits the robots.txt and sitemap.xml the site build writes, and no other root file", () => {
+    const expression = allowedPaths(planned.report);
+
+    expect(["/robots.txt", "/sitemap.xml"].filter((p) => !matchesAllowExpression(expression, p))).toEqual([]);
+    expect(["/robots.txt/x", "/sitemap.xml.gz", "/humans.txt"].filter((p) => matchesAllowExpression(expression, p))).toEqual([]);
+  });
 });

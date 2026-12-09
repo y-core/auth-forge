@@ -3,6 +3,7 @@ import { listForgeUiSpriteSources } from "@y-core/forge/ui/assets/build";
 
 import { securityHeaders } from "../src/app/config";
 import { ASSET_PUBLIC_PREFIX } from "./paths";
+import siteConfig from "./site.config";
 
 export default defineAssetsConfig({
   securityHeaders,
@@ -25,4 +26,5 @@ export default defineAssetsConfig({
       ],
     },
   },
+  site: { outDir: "public", config: siteConfig },
 });

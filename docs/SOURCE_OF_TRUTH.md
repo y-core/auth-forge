@@ -45,7 +45,7 @@ description: "The register of which file owns each fact about this Worker, so pr
 | The runtime-module fakes the test runner preloads | `tests/cloudflare-workers.ts`, `bunfig.toml` |
 | Which schemas compose the database and in what order, and where its seeds, migrations and snapshot live | `config/db.config.ts` |
 | The site's origin, its served pages, its robots rules and its zone allow-list | `config/site.config.ts` |
-| The asset build's stylesheet, client bundle, sprite and its pinned glyphs, and public paths | `config/assets.config.ts`, `config/paths.ts` |
+| The asset build's stylesheet, client bundle, sprite and its pinned glyphs, the `robots.txt` and `sitemap.xml` it writes, and public paths | `config/assets.config.ts`, `config/paths.ts` |
 | The session storage, which rate-limit binding covers each guard group and why, the CSP `form-action` posture, first administrator, logging, purge, hostname and RP ID this host chose | `docs/AUTH_HOST.md` |
 
 ---
