@@ -44,6 +44,8 @@ export interface AuthClientsRow {
   secret_hash: number[];
   previous_secret_hash: number[] | null;
   disabled_at: number | null;
+  access_policy: string;
+  default_role: string | null;
   created_at: number;
   updated_at: number;
 }

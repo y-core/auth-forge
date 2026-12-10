@@ -4,7 +4,7 @@ import { assets } from "@assets";
 import { createAuthClientGrantStore, createAuthClientStore } from "@y-core/forge/auth/issuer";
 import { FORM_MAX_BYTES_DEFAULT } from "@y-core/forge/form";
 import { createD1Client } from "@y-core/forge/storage/db";
-import { captureLogs, findElement, findElements, readAttribute, readAttributeValues } from "@y-core/forge/testing";
+import { captureLogs, findElement, findElements, readAttribute, readAttributeValues, readInnerMarkup } from "@y-core/forge/testing";
 import { openBunD1 } from "@y-core/forge/testing/d1/bun";
 import type { TestD1 } from "@y-core/forge/testing/d1/bun";
 import { deriveTotpCodes } from "@y-core/forge/testing/totp";
@@ -592,11 +592,11 @@ describe("administrator approval code length", () => {
   });
 });
 
-function expectedCsp(nonce: string): string {
+function expectedCsp(nonce: string, formAction = "'self'"): string {
   return (
     // The Turnstile widget's script, its siteverify-bound fetches and its iframe each need Cloudflare's challenge origin.
     `default-src 'self'; script-src 'self' 'nonce-${nonce}' https://challenges.cloudflare.com; style-src 'self'; img-src 'self' data:; ` +
-    "font-src 'self'; connect-src 'self' https://challenges.cloudflare.com; form-action 'self'; frame-ancestors 'none'; " +
+    `font-src 'self'; connect-src 'self' https://challenges.cloudflare.com; form-action ${formAction}; frame-ancestors 'none'; ` +
     "frame-src 'self' https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; upgrade-insecure-requests"
   );
 }
@@ -642,10 +642,10 @@ async function signIn(browser: Browser): Promise<void> {
   expect((await browser.submit("/auth/verify?factor=totp-app", stepUp)).status).toBe(303);
 }
 
-async function registerNotesFor(userId: string, callback = CALLBACK): Promise<string> {
+async function registerNotesFor(userId: string, callback = CALLBACK, postLogoutUris: readonly string[] = []): Promise<string> {
   const client = createD1Client(db.binding);
   const created = await createAuthClientStore(client).create(
-    { slug: "notes", name: "Notes", redirectUris: [callback], postLogoutUris: [], secretHash: new Uint8Array(32) },
+    { slug: "notes", name: "Notes", redirectUris: [callback], postLogoutUris, secretHash: new Uint8Array(32), access: { policy: "invite" } },
     Date.now(),
   );
   if (!created.ok) throw created.error;
@@ -654,16 +654,32 @@ async function registerNotesFor(userId: string, callback = CALLBACK): Promise<st
   return created.data.id;
 }
 
-function authorizePath(clientId: string): string {
+function authorizePath(clientId: string, redirectUri = CALLBACK): string {
   const query = new URLSearchParams({
     response_type: "code",
     client_id: clientId,
-    redirect_uri: CALLBACK,
+    redirect_uri: redirectUri,
     state: "s-1",
     code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
     code_challenge_method: "S256",
   });
   return `/authorize?${query.toString()}`;
+}
+
+const NOTES_ORIGIN = new URL(CALLBACK).origin;
+const POST_LOGOUT = `${NOTES_ORIGIN}/signed-out`;
+const UNKNOWN_CLIENT_ID = "01890a5d-ac96-774b-bcce-b302099a80ff";
+
+function signoutPath(clientId: string, postLogoutUri: string): string {
+  return `/signout?${new URLSearchParams({ client_id: clientId, post_logout_redirect_uri: postLogoutUri }).toString()}`;
+}
+
+function signinContinuing(next: string): string {
+  return `/auth/signin?${new URLSearchParams({ next }).toString()}`;
+}
+
+function journeyAppNamesOf(html: string): string[] {
+  return findElements(html, "span", 'data-ref="journey-app-name"').map(readInnerMarkup);
 }
 
 describe("auth host security headers", () => {
@@ -715,6 +731,73 @@ describe("auth host security headers", () => {
       params: ["code", "state", "iss"],
     });
     expect(securityHeadersOf(res)).toEqual(EXPECTED_HEADERS);
+  });
+
+  it("adds the registered post-logout origin to form-action on GET /signout naming it", async () => {
+    const browser = openBrowser(sqliteEnv());
+    await signIn(browser);
+    const clientId = await registerNotesFor(ADA_ID, CALLBACK, [POST_LOGOUT]);
+
+    const res = await browser.send(signoutPath(clientId, POST_LOGOUT));
+
+    expect(res.status).toBe(200);
+    expect(securityHeadersOf(res)).toEqual({ ...EXPECTED_HEADERS, csp: expectedCsp("<nonce>", `'self' ${NOTES_ORIGIN}`) });
+  });
+
+  it("refuses GET /signout naming a post-logout URI the client has not registered with 400, keeping form-action 'self'", async () => {
+    const browser = openBrowser(sqliteEnv());
+    await signIn(browser);
+    const clientId = await registerNotesFor(ADA_ID, CALLBACK, [POST_LOGOUT]);
+
+    const res = await browser.send(signoutPath(clientId, `${NOTES_ORIGIN}/elsewhere`));
+
+    expect(res.status).toBe(400);
+    expect(findElement(await res.text(), "h1")).toBe('<h1 class="text-xl">This sign-out link is not valid</h1>');
+    expect(securityHeadersOf(res)).toEqual(EXPECTED_HEADERS);
+  });
+
+  it("adds the journey client's origin to form-action and names the app on GET /auth/signin continuing to its /authorize", async () => {
+    const clientId = await registerNotesFor(ADA_ID);
+
+    const res = await openBrowser(sqliteEnv()).send(signinContinuing(authorizePath(clientId)));
+
+    expect(res.status).toBe(200);
+    expect(journeyAppNamesOf(await res.text())).toEqual(["Notes"]);
+    expect(securityHeadersOf(res)).toEqual({ ...EXPECTED_HEADERS, csp: expectedCsp("<nonce>", `'self' ${NOTES_ORIGIN}`) });
+  });
+
+  it.each([
+    ["names an unregistered client", () => authorizePath(UNKNOWN_CLIENT_ID)],
+    ["names a redirect URI the client has not registered", (clientId: string) => authorizePath(clientId, `${NOTES_ORIGIN}/elsewhere`)],
+  ])("keeps form-action 'self' and names no app on GET /auth/signin whose next %s", async (_label, next) => {
+    const clientId = await registerNotesFor(ADA_ID);
+
+    const res = await openBrowser(sqliteEnv()).send(signinContinuing(next(clientId)));
+
+    expect(res.status).toBe(200);
+    expect(journeyAppNamesOf(await res.text())).toEqual([]);
+    expect(securityHeadersOf(res)).toEqual(EXPECTED_HEADERS);
+  });
+
+  it("keeps the journey client's origin and app name on a POST /auth/verify refusing a wrong emailed code with 422", async () => {
+    const browser = openBrowser(sqliteEnv());
+    const verify = `/auth/verify?${new URLSearchParams({ next: authorizePath(await registerNotesFor(ADA_ID)) }).toString()}`;
+    await browser.submit("/auth/signin", await signinForm(browser, solvedToken("auth-signin")));
+    const emailed = /code is (\d{6})/.exec(sent[0]?.text ?? "")?.[1] ?? "";
+    const body = await browser.openForm(verify);
+    // Each digit moved by one, so the code is six digits and never the one mailed.
+    body.set(
+      "code",
+      emailed.replace(/\d/g, (digit) => String((Number(digit) + 1) % 10)),
+    );
+    body.set("cf-turnstile-response", solvedToken("auth-verify"));
+
+    const res = await browser.submit(verify, body);
+
+    expect(emailed).toMatch(/^\d{6}$/);
+    expect(res.status).toBe(422);
+    expect(journeyAppNamesOf(await res.text())).toEqual(["Notes"]);
+    expect(securityHeadersOf(res)).toEqual({ ...EXPECTED_HEADERS, csp: expectedCsp("<nonce>", `'self' ${NOTES_ORIGIN}`) });
   });
 });
 
@@ -1059,6 +1142,7 @@ const ADMIN_WRITES: readonly AdminWrite[] = [
       body.set("slug", "notes");
       body.set("redirect_uris", CALLBACK);
       body.set("post_logout_uris", "");
+      body.set("access_policy", "invite");
     },
     passed: { status: 200, location: null },
     written: () => db.rows("SELECT slug FROM auth_clients"),

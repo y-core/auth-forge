@@ -9,6 +9,7 @@ import {
   createAuthCodeStore,
   createAuthIssuerAdminGuards,
   createAuthIssuerGuards,
+  createAuthIssuerJourney,
   registerAuthIssuer,
   registerAuthIssuerAdmin,
 } from "@y-core/forge/auth/issuer";
@@ -114,7 +115,14 @@ export function createAuthHost(wiring: Pick<DevWiring, "mail" | "passkeyRpId">, 
     unlockUrl: (c, token) => `${configStore.get(c.env).site.url.origin}${paths.auth.unlock({ token })}`,
     secondFactors: offers,
   });
-  const options: AuthWebOptions<AppEnv> = { resolveServices, paths, icon: CoreIcon, settledPath: paths.account.factors(), turnstile };
+  const options: AuthWebOptions<AppEnv> = {
+    resolveServices,
+    paths,
+    icon: CoreIcon,
+    settledPath: paths.account.factors(),
+    turnstile,
+    journey: createAuthIssuerJourney<AppEnv>({ routes: issuerMap, stores: issuerStores }),
+  };
   const identity = { services: resolveServices, signinPath: paths.auth.signin() };
   const enrollment = {
     factors: async (c: AppContext<AppEnv>) => (await resolveServices(c)).factors,

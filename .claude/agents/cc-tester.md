@@ -32,6 +32,8 @@ excerpt, and the exit code is the verdict. Run any cross-cutting suite the calle
   failing step on its summary line; quote that.
 - **A scoped run is reported as scoped.** A scoped green is never a green gate.
 - **A bare `verify` runs no browser spec**, so its verdict never says a page works in a browser.
+- **Name the tree you gated.** After a green run, `bun run verify:unit --reuse` prints `reused the passing runtime run of tree <hash>`; that
+  hash goes in your verdict, never in the ledger, so the session can match it to the reviewed tree (`AGENT_WORKFLOW.md` §5a).
 
 ## Failure routing
 
@@ -65,7 +67,7 @@ Never paste the full stream, passing output, stack frames past the first, or pro
 **Pass** — one line, naming any extra gate run alongside:
 
 ```text
-✓ bun run verify green
+✓ bun run verify green — tree <hash>
 ```
 
 **Fail** — the failing step, then per failure the `file:line`, the error line, and expected/actual where printed; collapse one root cause into a

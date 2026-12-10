@@ -21,7 +21,8 @@ description: "The auth host's local rulings: session storage, rate limits, the C
 
 - §1 Session data lives in the signed cookie: why there is no KV session store, and what the cookie costs
 - §2 Rate limits for each guard group: which limiter covers which routes, and why an absent one refuses
-- §3 CSP `form-action` posture for redirects: the directive forge fixes, and the redirect chains it puts at risk
+- §3 CSP `form-action` adds each client per request: the host keeps `'self'` with no static fleet list, wires `journey` so forge adds the
+  client's origin, and an app on `createAuthRelying` signs out globally by default
 - §4 First administrator through the approval code: how the first admin is claimed, why the operator deletes the code after the claim, and why
   the claim stays closed under `forge cf dev`
 - §5 Logging excludes addresses, codes and secrets: the notifier and the mail transports are held to the same rule as every other log, bar the armed dev build's mail log
@@ -101,22 +102,19 @@ no fail-open exception for any limiter (`BOUNDARIES.md` §5d). Each limiter bind
 `src/app/middleware.ts`. An absent binding therefore reaches its limiter, which answers `503` on the routes it covers, rather than failing the
 chain's binding check on every request.
 
-## 3. CSP `form-action` posture for redirects
+## 3. CSP `form-action` adds each client per request
 
-**The auth host serves forge's `form-action 'self'` unchanged.** Forge's security headers set the directive and accept no override for it, so a
-change to it is a forge change (`FORGE_CONSUMPTION.md` §3a), never a local header.
+**The auth host serves forge's default `form-action 'self'`, sets no static list of fleet origins, and sets no hand-written header.** A fleet
+origin is known only per request, once forge has matched the request to a registered client or post-logout URI. A static list of every fleet
+origin would widen every page for nothing. Forge adds the matched origin to the page that submits the form (`SECURITY_HARDENING.md` §2h).
 
-**The open question is whether a browser blocks a form submission whose redirect leaves the origin.** A browser that applies `form-action` to the
-redirects after a `POST` would refuse these chains:
+**The host sets `journey` to `createAuthIssuerJourney` in `src/auth/app/auth.ts`, over the routes and stores `registerAuthIssuer` is given.**
+That option lets forge add the journey client's origin and name the app on the auth pages. Which pages add which origin, and when they add
+none, is forge's (`AUTH_CENTRAL.md` §2c, §10).
 
-| Chain | Origin of the form |
-| --- | --- |
-| The emailed-code submission, redirected to `/authorize`, then to the app's callback | The auth host |
-| The `/signout` submission, redirected to the app's post-logout URI | The auth host |
-| An app's sign-out submission, redirected to the auth host's `/signout` | The fleet app |
+**An app mounted with `createAuthRelying` signs out globally by default, ending at this host's `/signout`** (`AUTH_CENTRAL.md` §5).
 
-**No engine has yet been tested against these chains.** Until a result decides it, the posture holds as forge ships it. The fix is one of two:
-a wider `form-action` list, or an interstitial page that the browser leaves by a link. Either is made in forge and reaches every fleet app.
+**This host's verify submits through htmx, so a run with script on never proves the no-script chain** (`AUTH_CENTRAL.md` §10).
 
 ## 4. First administrator through the approval code
 
