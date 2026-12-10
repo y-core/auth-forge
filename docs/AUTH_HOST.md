@@ -22,7 +22,8 @@ description: "The auth host's local rulings: session storage, rate limits, the C
 - §1 Session data lives in the signed cookie: why there is no KV session store, and what the cookie costs
 - §2 Rate limits for each guard group: which limiter covers which routes, and why an absent one refuses
 - §3 CSP `form-action` posture for redirects: the directive forge fixes, and the redirect chains it puts at risk
-- §4 First administrator through the approval code: how the first admin is claimed, and why the operator deletes the code after the claim
+- §4 First administrator through the approval code: how the first admin is claimed, why the operator deletes the code after the claim, and why
+  the claim stays closed under `forge cf dev`
 - §5 Logging excludes addresses, codes and secrets: the notifier and the mail transports are held to the same rule as every other log, bar the armed dev build's mail log
 - §6 Hourly purge of expired auth rows: the cadence, where forge lists what the purge removes, and what it leaves
 - §7 Hostname and passkey RP ID: `auth-forge.com` is the production host and RP ID, every build offers passkeys, and the Worker stays
@@ -142,6 +143,10 @@ claim again only once no administrator exists, and then anyone who holds it can 
 
 **The operator shall delete the code again, with `forge cf secret delete ADMIN_APPROVAL_CODE --remote`, once the new administrator has
 claimed the role.**
+
+**Under `forge cf dev`, the claim stays closed even when `.forge/secrets/provided.json` sets `ADMIN_APPROVAL_CODE`.** Wrangler 4.171 binds
+from the env file only a var or a name in `secrets.required`, and forge keeps an optional secret out of that list, so the dev run never
+binds the code and forge answers `/admin/elevate` with `404` to a signed-in user.
 
 ## 5. Logging excludes addresses, codes and secrets
 

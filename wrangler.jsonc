@@ -27,6 +27,8 @@
   },
   "preview_urls": false,
   "routes": [],
+  // `forge cf dev` passes its own `--ip` and `--port`, from `.forge/settings.json` or forge's defaults, so this
+  // block does not set the dev-run port. Forge's test harness still reads it.
   "dev": { "ip": "0.0.0.0", "port": 8787, "local_protocol": "https" },
   // Stated rather than defaulted: a deployment with no block takes whatever the account default is,
   // and that default has changed. What reaches here is the console channel, redacted by forge's
