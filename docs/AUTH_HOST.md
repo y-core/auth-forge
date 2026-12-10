@@ -6,7 +6,7 @@ description: "The auth host's local rulings: session storage, rate limits, the C
 # Auth host rulings
 
 > Owns the choices this Worker makes where forge leaves the choice to the auth host: where session data lives (§1), the rate limit on each guard
-> group (§2), the `form-action` posture (§3), how the first administrator is created (§4), what the notifiers may log (§5), the scheduled purge
+> group (§2), the `form-action` posture (§3), how the first administrator is created (§4), what the notifier and the mail transports may log (§5), the scheduled purge
 > (§6) and the hostname that passkeys bind to (§7). What each flow does is forge's, and this document restates none of it.
 >
 > Reader: a fleet admin who runs this Worker, or a developer of a fleet app who integrates with it, and who needs to know what this host chose and
@@ -22,8 +22,8 @@ description: "The auth host's local rulings: session storage, rate limits, the C
 - §1 Session data lives in the signed cookie: why there is no KV session store, and what the cookie costs
 - §2 Rate limits for each guard group: which limiter covers which routes, and why an absent one refuses
 - §3 CSP `form-action` posture for redirects: the directive forge fixes, and the redirect chains it puts at risk
-- §4 First administrator through the approval code: how the first admin is claimed, and why the code stays set after the claim
-- §5 Logging excludes addresses, codes and secrets: the notifiers are held to the same rule as every other log, bar the armed dev build's mail log
+- §4 First administrator through the approval code: how the first admin is claimed, and why the operator deletes the code after the claim
+- §5 Logging excludes addresses, codes and secrets: the notifier and the mail transports are held to the same rule as every other log, bar the armed dev build's mail log
 - §6 Hourly purge of expired auth rows: the cadence, where forge lists what the purge removes, and what it leaves
 - §7 Hostname and passkey RP ID: `auth-forge.com` is the production host and RP ID, every build offers passkeys, and the Worker stays
   unroutable until opened
@@ -126,26 +126,41 @@ held to `SECURITY_HARDENING.md` §8.
 **An unset or empty secret closes the claim.** Forge then answers both elevation routes as it does with no approval at all: an anonymous visitor
 goes to sign-in, and a signed-in one gets `404` (`AUTH_MOUNTING.md` §3).
 
-**`ADMIN_APPROVAL_CODE` stays set after the first claim, and the claim it leaves open is an accepted risk.** While any administrator exists, forge
-refuses the claim whatever code is presented, so only an administrator grants the role. The code opens the claim again only once no administrator
-exists, and then anyone who holds it can claim the role.
+**The operator shall delete `ADMIN_APPROVAL_CODE` from the deployed Worker once the first administrator has claimed the role.** From then on,
+only an administrator grants the role. While any administrator exists, forge refuses the claim whatever code is presented. The code opens the
+claim again only once no administrator exists, and then anyone who holds it can claim the role.
 
-**The code stays set because neither way of retiring it holds today.** Deleting it breaks the deployment's declaration: `wrangler.jsonc` lists it
-in `secrets.required`, and `validate-secrets-config` holds that list to every secret `src/app/secrets.ts` declares.
-On the deployed Worker, `forge cf secret status --remote --check` then reports it missing. Setting it to the empty string is not open either,
-because `forge cf secret set` refuses an empty value and writes nothing.
+**The operator shall delete it with `forge cf secret delete ADMIN_APPROVAL_CODE --remote`, from the host.** Forge deletes it because
+`src/app/secrets.ts` declares it optional; it refuses a required secret, and it refuses inside a workspace. After the delete,
+`forge cf secret status --remote` reports the secret as `optional absent`, which is settled, not missing: it adds no step before a deploy, and
+`--check` passes.
+
+**The operator shall not delete it through `wrangler`.** Every operation on a declared secret goes through forge's secret tooling.
+
+**To recover from the loss of every administrator, the operator shall set the code again with
+`forge cf secret set ADMIN_APPROVAL_CODE --remote`.** The claim re-opens only while no administrator exists.
+
+**The operator shall delete the code again, with `forge cf secret delete ADMIN_APPROVAL_CODE --remote`, once the new administrator has
+claimed the role.**
 
 ## 5. Logging excludes addresses, codes and secrets
 
-**`BOUNDARIES.md` §4a binds every log this Worker writes, the notifier's and the development notifier's included.** A message to an account holder
-carries the address, and may carry an emailed code or a single-use link. The notifiers are the code that holds all three at once, so they are
-where a leak would start.
+**`BOUNDARIES.md` §4a binds every log this Worker writes, the notifier's and the mail transports' included.** A message to an account holder
+carries the address, and may carry an emailed code or a single-use link. The notifier and the transports are the code that holds all three at
+once, so they are where a leak would start.
 
-**The one exception is the logging mail transport, in the armed development build only.** There nothing delivers mail, so writing the message
-to the log channel is its delivery: the record carries the recipient, the subject and the text, code and link included. `#app/relax` selects that
-transport only where `isDevBuildArmed` accepts the build, and a production bundle holds no module that could write it
-(`APP_ARCHITECTURE.md` §1c). No other code shall log a message's address, code or link, the notifier and the MailChannels transport included:
-the notifier logs the message's kind and outcome, and the transport logs a failure by its HTTP status.
+**The one exception is forge's logging mail transport, in the armed development build only.** It is `createLoggingMailTransport` from
+`@y-core/forge/services/mail/dev`, and `src/app/relax.dev.ts` is its only importer. That subpath resolves only under the `forge-dev` and `bun`
+conditions, so a production bundle holds no module that could write the message (`APP_ARCHITECTURE.md` §1c). In an armed build nothing
+delivers mail, so the transport's `mail.deliver` record is the delivery: it carries the recipients, the subject and the text, code and link
+included. Unarmed, `#app/relax` answers with the strict wiring, and the transport itself writes only the recipient count and the message size.
+The record logs under the prefix `auth`, because `src/auth/app/auth.ts` gives the transport and the notifier one logger.
+
+**No other code shall log a message's address, code or link.** `src/auth/app/auth.ts` wraps the transport in forge's `createMailAuthNotifier`,
+and strict builds send through `createMailChannelsTransport`, wired in `src/app/relax.strict.ts`. Both log a failure only, never the content.
+The notifier writes `auth.notify.failed` with the message kind and the failure class. The MailChannels transport writes `mail.send.failed` with
+the provider, the failure class, the HTTP status, the error code and, when the send threw, the thrown error's name. A successful send writes no
+record.
 
 **No log shall capture a request's `Cookie` header.** Under cookie storage it carries the session token and the address a visitor typed (§1,
 `AUTH_MOUNTING.md` §1).

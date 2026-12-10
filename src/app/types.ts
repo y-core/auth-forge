@@ -1,11 +1,11 @@
 import type { Forge, MiddlewareCsrfPolicy } from "@y-core/forge/app";
 import type { AppContext as ForgeAppContext } from "@y-core/forge/context";
-import type { LogChannel } from "@y-core/forge/logging";
+import type { LogChannel, Logger } from "@y-core/forge/logging";
 import type { SecurityHeadersOptions } from "@y-core/forge/security";
+import type { MailChannelsConfig, MailTransport } from "@y-core/forge/services/mail";
 import type { NavContribution, NavState, PrimaryNav } from "@y-core/forge/ui/chrome";
 import type { v } from "@y-core/forge/validation";
 
-import type { MailTransportFactory } from "../notify/services/mail";
 import type { AppConfigSchema } from "./config";
 import type { Env } from "./env.schema";
 
@@ -42,7 +42,7 @@ export type AppContext = ForgeAppContext<AppEnv, Record<string, string>, AppConf
 export interface DevWiring {
   csp: Partial<SecurityHeadersOptions>;
   /** Builds the transport every mail this app sends goes through. */
-  mail: MailTransportFactory;
+  mail: (config: MailChannelsConfig, logger: Logger) => MailTransport;
   passkeyRpId: (c: ForgeAppContext<AppEnv>) => string;
   /** Registers dev-only routes, ahead of the asset catch-all. */
   mount?: ((app: Forge<AppEnv>) => void) | undefined;

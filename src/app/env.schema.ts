@@ -1,18 +1,36 @@
 // GENERATED — do not edit; run `forge cf gen env`.
 
-import { v } from "@y-core/forge/validation";
+import { createVouchedCheck, v } from "@y-core/forge/validation";
 
 /** The Worker's binding/var surface as a type — inferred from `EnvSchema`. */
 export type Env = v.InferOutput<typeof EnvSchema>;
 
 /** The Worker's binding/var surface as a runtime valibot schema. */
 export const EnvSchema = v.object({
-  BACKUPS: v.custom<R2Bucket>((x) => typeof x === "object" && x !== null, "BACKUPS must be an R2 bucket binding"),
-  DB: v.custom<D1Database>((x) => typeof x === "object" && x !== null, "DB must be a D1 database binding"),
-  AUTH_LIMITER: v.custom<RateLimit>((x) => typeof x === "object" && x !== null, "AUTH_LIMITER must be a rate-limit binding"),
-  FRONT_LIMITER: v.custom<RateLimit>((x) => typeof x === "object" && x !== null, "FRONT_LIMITER must be a rate-limit binding"),
-  ADMIN_LIMITER: v.custom<RateLimit>((x) => typeof x === "object" && x !== null, "ADMIN_LIMITER must be a rate-limit binding"),
-  ASSETS: v.custom<Fetcher>((x) => typeof x === "object" && x !== null, "ASSETS must be a Fetcher binding"),
+  BACKUPS: v.pipe(
+    v.custom<R2Bucket>(() => true),
+    createVouchedCheck((x) => typeof x === "object" && x !== null, "must be an R2 bucket binding"),
+  ),
+  DB: v.pipe(
+    v.custom<D1Database>(() => true),
+    createVouchedCheck((x) => typeof x === "object" && x !== null, "must be a D1 database binding"),
+  ),
+  AUTH_LIMITER: v.pipe(
+    v.custom<RateLimit>(() => true),
+    createVouchedCheck((x) => typeof x === "object" && x !== null, "must be a rate-limit binding"),
+  ),
+  FRONT_LIMITER: v.pipe(
+    v.custom<RateLimit>(() => true),
+    createVouchedCheck((x) => typeof x === "object" && x !== null, "must be a rate-limit binding"),
+  ),
+  ADMIN_LIMITER: v.pipe(
+    v.custom<RateLimit>(() => true),
+    createVouchedCheck((x) => typeof x === "object" && x !== null, "must be a rate-limit binding"),
+  ),
+  ASSETS: v.pipe(
+    v.custom<Fetcher>(() => true),
+    createVouchedCheck((x) => typeof x === "object" && x !== null, "must be a Fetcher binding"),
+  ),
   APP_KEY_ACTIVE: v.string(),
   AUTH_KEY_ACTIVE: v.string(),
   EMAIL_FROM: v.string(),
@@ -21,11 +39,11 @@ export const EnvSchema = v.object({
   APP_KEY_B: v.string(),
   AUTH_KEY_A: v.string(),
   AUTH_KEY_B: v.string(),
-  ADMIN_APPROVAL_CODE: v.string(),
   EMAIL_API_KEY: v.string(),
   TURNSTILE_SECRET_KEY: v.string(),
   TURNSTILE_SITE_KEY: v.string(),
   HEALTH_SECRET: v.string(),
+  ADMIN_APPROVAL_CODE: v.optional(v.string()),
   SITE_INDEXABLE: v.optional(v.string()),
   SITE_ORIGIN: v.optional(v.string()),
 });

@@ -18,7 +18,6 @@ export function createMinimumEnv(): AppEnv {
 
 type LimiterName = keyof typeof RATELIMITS;
 
-// Counts per key across the whole spec, standing for one window that never rolls over.
 function createCountingLimiter(name: LimiterName): RateLimit {
   const counts = new Map<string, number>();
   return {

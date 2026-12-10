@@ -15,9 +15,10 @@ const BOB_EMAIL = "bob@example.com";
 // A 64-hex code of the configured code's shape that is not the configured code.
 const WRONG_APPROVAL_CODE = "0".repeat(64);
 
-// Forge's approval prompt takes no icon, so its refusal carries none of the sign-in forms' alert glyph.
 const APPROVAL_REFUSED =
-  '<p data-slot="field-error" class="text-sm font-normal text-destructive-text" id="field-code-error">Approval failed. Please try again.</p>';
+  `<p data-slot="field-error" class="text-sm font-normal text-destructive-text" id="field-code-error">` +
+  `<svg data-slot="icon" viewBox="0 0 24 24" class="me-2 inline-block size-4" aria-hidden="true"><use href="/assets/svg/sprite.svg#icon-alert"></use></svg>` +
+  "Approval failed. Please try again.</p>";
 
 test.describe.configure({ mode: "serial" });
 
@@ -50,13 +51,12 @@ test.afterAll(async () => {
 
 let lastIp = 0;
 
-// Each user its own address, so every one has the real limiter's per-client budget to itself.
 function allocateIp(): string {
+  // Each user its own address, so every one has the real limiter's per-client budget to itself.
   lastIp += 1;
   return `203.0.113.${lastIp}`;
 }
 
-// One browser at `ip`, keeping the latest `__Host-session` cookie across requests and following no redirect.
 function openClient(ip: string, cookie = "") {
   let held = cookie;
   async function send(path: string, init: { method?: string; body?: URLSearchParams } = {}): Promise<Response> {
@@ -86,7 +86,6 @@ function openClient(ip: string, cookie = "") {
 
 type Client = ReturnType<typeof openClient>;
 
-// The form posting to `action`, or the page's first form; a browser submits every named control the form rendered.
 function readForm(html: string, action?: string): { action: string; body: URLSearchParams } {
   const form = findElements(html, "form", action === undefined ? "" : `action="${action}"`)[0] ?? "";
   const body = new URLSearchParams();
@@ -106,8 +105,8 @@ async function drainOutbox(): Promise<{ to: string; text: string }[]> {
   return (await fetch(`${origin}/__test/outbox`)).json() as Promise<{ to: string; text: string }[]>;
 }
 
-// The mail is sent after the response, so the spec waits for it rather than reading the outbox once.
 async function readMailedCode(email: string): Promise<string> {
+  // The mail is sent after the response, so the spec waits for it rather than reading the outbox once.
   for (let attempt = 0; attempt < 50; attempt += 1) {
     const mail = (await drainOutbox()).find((sent) => sent.to === email);
     const code = /code is (\d{6})/.exec(mail?.text ?? "")?.[1];
@@ -122,7 +121,6 @@ function expectRedirect(res: Response, status: number): string {
   return res.headers.get("location") ?? "";
 }
 
-// Signs `email` up at `ip` through public HTTP only — emailed code, authenticator-app enrollment, step-up and recovery codes — and answers the settled client.
 async function settle(email: string, ip: string): Promise<Client> {
   const client = openClient(ip);
 
@@ -160,7 +158,6 @@ async function settle(email: string, ip: string): Promise<Client> {
   return client;
 }
 
-// Opens the approval prompt for `/admin/elevate` and posts `code` back to it with a solved challenge.
 async function approve(client: Client, code: string): Promise<Response> {
   const prompt = await client.openForm(APPROVE);
   prompt.body.set("code", code);
@@ -168,7 +165,6 @@ async function approve(client: Client, code: string): Promise<Response> {
   return client.submit(prompt.action, prompt.body);
 }
 
-// Posts the first-admin claim off the elevation page.
 async function claim(client: Client): Promise<Response> {
   const elevate = await client.openForm(ELEVATE, ELEVATE);
   elevate.body.set("confirm", "yes");
@@ -218,7 +214,7 @@ test.describe("the first administrator, through the approval code", () => {
     const clients = await bob.send("/admin/clients");
 
     expect(refused.status).toBe(422);
-    expect(fieldErrorsOf(refusedHtml)).toEqual([APPROVAL_REFUSED]);
+    expect(fieldErrorsOf(refusedHtml).map((error) => error.replace(/sprite\.[0-9a-f]+\.svg/, "sprite.svg"))).toEqual([APPROVAL_REFUSED]);
     expect(expectRedirect(prompted, 302)).toBe(APPROVE);
     expect(clients.status).toBe(403);
     expect(await listAccounts()).toEqual([

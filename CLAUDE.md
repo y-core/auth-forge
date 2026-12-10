@@ -59,8 +59,8 @@ type package).
 - **A passkey's RP ID is permanent.** It is `auth-forge.com`, pinned in the strict `#app/relax` wiring (`docs/AUTH_HOST.md` §7); changing it
   orphans every registered passkey.
 - **Never log an email address, an OTP code, a token or a secret** (`BOUNDARIES.md` §4a) — including inside the notifier and the mail transports.
-  The one carve-out is the armed dev build's logging mail transport (`src/notify/services/mail.log.dev.ts`): its log record is the delivery, so it
-  writes the message; nothing else may (`docs/AUTH_HOST.md` §5).
+  The one carve-out is the armed dev build's logging mail transport, forge's `createLoggingMailTransport` from `@y-core/forge/services/mail/dev`,
+  imported only by `src/app/relax.dev.ts`: its log record is the delivery, so it writes the message; nothing else may (`docs/AUTH_HOST.md` §5).
 
 ## Where new code goes
 
@@ -74,7 +74,7 @@ the composition root, the entry split, and anything about this application's sha
 | --- | --- | --- |
 | global middleware or a guard group | `src/app/middleware.ts`, in the boundaries order — never inline in a controller | `BOUNDARIES.md` §2a, §2b |
 | a back-channel method | the `AuthBackChannel` entrypoint in `src/worker.ts` only, delegating to forge's back-channel service | `APP_ARCHITECTURE.md` §1a |
-| a call to an external API (mail) | a module in `src/notify/services/`, taking typed domain shapes | `APP_ARCHITECTURE.md` §2a |
+| a mail send or a mail transport | forge's `@y-core/forge/services/mail`, chosen per build in `#app/relax` and wrapped by `createMailAuthNotifier` in `src/auth/app/auth.ts`; nothing is added in `src/notify/services/`, and what forge lacks goes upstream to `/src/forge/src/services/mail` | `FORGE_CONSUMPTION.md` §1a, §3c |
 | a fleet-brand page override | `src/brand/views/`, handed to forge through `views` — pure, no fetching | `APP_ARCHITECTURE.md` §2d |
 | a policy value, configured scalar or binding | `src/app/config.ts` read through the validated accessor, and `wrangler.jsonc` | `APP_ARCHITECTURE.md` §3a |
 | a protocol or flow change | upstream in `/src/forge/src/auth`, never a local workaround | `FORGE_CONSUMPTION.md` §3a |

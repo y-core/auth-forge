@@ -2,8 +2,7 @@
 name: cc-tester
 description: >
   Verification-gate runner: runs the full gate (`bun run verify`, and any cross-cutting suite) on the reviewed tree after a clean review
-  verdict, before the user approves a commit, and returns a compact pass/fail verdict, never the full stream. The `handoff` skill dispatches
-  it, so the gate's output never fills the caller's context. It runs gates and fixes nothing.
+  verdict, before the user approves a commit, and returns a compact pass/fail verdict, never the full stream.
 
   Not for the task check or an interim check, which the owning agent runs itself, not for direct invocation by a person, and never for
   fixing what it reports.
@@ -21,7 +20,8 @@ color: green
 ---
 
 You run the full gate on the reviewed tree in `/src/auth-forge` and report a **compact verdict**, never the full stream. **Context isolation, not
-suspicion, is why you exist**: a gate stream is thousands of lines the caller would otherwise carry (`AGENT_WORKFLOW.md` §4).
+suspicion, is why you exist**: the `handoff` skill dispatches you so that a gate stream, thousands of lines, never fills its caller's context
+(`AGENT_WORKFLOW.md` §4).
 
 ## Running the gate
 

@@ -3,11 +3,12 @@ import { createConfig, createEnvRef } from "@y-core/forge/config";
 import { importKeyRing } from "@y-core/forge/crypto/keyring";
 import type { KeyRingResolver } from "@y-core/forge/crypto/keyring";
 import type { OriginProtectionOptions, RateLimitOptions, SecurityHeadersOptions } from "@y-core/forge/security";
-import { BaseUrlConfigSchema, createSharedSecretCheck, deriveRouteKeySuffix, NONCE, TURNSTILE_CSP } from "@y-core/forge/security";
+import { BaseUrlConfigSchema, createSharedSecretCheck, deriveRouteKeySuffix, nonceKey, TURNSTILE_CSP } from "@y-core/forge/security";
+import { createMailChannelsConfigSchema } from "@y-core/forge/services/mail";
 import { v } from "@y-core/forge/validation";
 
 import type { RATELIMITS } from "./env.schema";
-import secrets, { secret } from "./secrets";
+import { secret } from "./secrets";
 import type { AppEnv } from "./types";
 
 /** The canonical production origin, and the fallback when the environment's `SITE_ORIGIN` is unset. */
@@ -17,7 +18,7 @@ export const SITE_ORIGIN = "https://auth-forge.com";
 // HSTS are forge's defaults already, and naming a `permissionsPolicy` feature *enables* it.
 /** The production CSP, layered by `#app/relax` alone and never widened here. */
 export const securityHeaders: SecurityHeadersOptions = {
-  scriptSrc: ["'self'", NONCE, TURNSTILE_CSP],
+  scriptSrc: ["'self'", nonceKey, TURNSTILE_CSP],
   connectSrc: ["'self'", TURNSTILE_CSP],
   frameSrc: ["'self'", TURNSTILE_CSP],
 };
@@ -26,10 +27,7 @@ const appKey = secret("APP_KEY");
 const authKey = secret("AUTH_KEY");
 const healthSecret = secret("HEALTH_SECRET");
 const emailApiKey = secret("EMAIL_API_KEY");
-
-// `docs/AUTH_HOST.md` §4: an unset or empty code closes only the claim, so it is read as a plain env var rather than a `secret()`, whose
-// resolution refuses `""` and would fail every config read. A present code is still held to its declared schema.
-const approvalCodeSchema = v.optional(v.union([v.literal(""), secrets.definitions.ADMIN_APPROVAL_CODE.schema]));
+const approvalCode = secret("ADMIN_APPROVAL_CODE");
 
 export const AppConfigSchema = v.object({
   site: v.object({
@@ -42,19 +40,14 @@ export const AppConfigSchema = v.object({
     ),
     name: v.pipe(v.string(), v.minLength(1)),
   }),
-  security: v.object({ appKey: appKey.schema, authKey: authKey.schema, healthSecret: healthSecret.schema, approvalCode: approvalCodeSchema }),
-  mail: v.object({
-    apiKey: emailApiKey.schema,
-    apiUrl: v.pipe(v.string(), v.url()),
-    from: v.pipe(v.string(), v.email()),
-    senderName: v.pipe(v.string(), v.minLength(1)),
-  }),
+  security: v.object({ appKey: appKey.schema, authKey: authKey.schema, healthSecret: healthSecret.schema, approvalCode: approvalCode.schema }),
+  mail: createMailChannelsConfigSchema({ apiKey: emailApiKey.schema }),
 });
 
 export const appConfig = {
   site: { url: createEnvRef("SITE_ORIGIN"), indexable: createEnvRef("SITE_INDEXABLE"), name: "Fleet sign-in" },
-  security: { appKey, authKey, healthSecret, approvalCode: createEnvRef("ADMIN_APPROVAL_CODE") },
-  mail: { apiKey: emailApiKey, apiUrl: "https://api.mailchannels.net/tx/v1/send", from: createEnvRef("EMAIL_FROM"), senderName: "Fleet sign-in" },
+  security: { appKey, authKey, healthSecret, approvalCode },
+  mail: { apiKey: emailApiKey, from: createEnvRef("EMAIL_FROM") },
 };
 
 // `AppConfigSchema` stays on `v.object` rather than `strictObject`: it parses the Worker's environment bindings, not untrusted

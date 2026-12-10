@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
 import { FORM_MAX_BYTES_DEFAULT } from "@y-core/forge/form";
-import { ok } from "@y-core/forge/result";
+import { createRecordingMailTransport } from "@y-core/forge/services/mail/dev";
 import { createSession, sessionCtx } from "@y-core/forge/session";
 import { captureLogs, collectExecutionContext, createFakeAuthD1, createTestContext, findElement, readAttribute } from "@y-core/forge/testing";
 import { openBunD1 } from "@y-core/forge/testing/d1/bun";
@@ -10,7 +10,6 @@ import type { TestD1 } from "@y-core/forge/testing/d1/bun";
 import { securityHeaders } from "../../src/app/config";
 import type { AppEnv } from "../../src/app/types";
 import { createAuthHost } from "../../src/auth/app/auth";
-import type { MailMessage } from "../../src/notify/services/mail";
 import { routes } from "../../src/routes";
 import { createWorker } from "../../src/worker";
 import { app, quietChannels } from "./app";
@@ -42,9 +41,9 @@ const BROWSER_POST: Record<string, string> = { ...CALLER, Origin: SITE_ORIGIN, "
 
 const FORM_POST: Record<string, string> = { ...BROWSER_POST, "content-type": "application/x-www-form-urlencoded" };
 
-// An empty `&`-separated sequence parses to no field (WHATWG URL §5.1), so the padded form submits exactly what the page rendered.
 function padForm(body: URLSearchParams, bytes: number): string {
   const encoded = body.toString();
+  // An empty `&`-separated sequence parses to no field (WHATWG URL §5.1), so the padded form submits exactly what the page rendered.
   return `${encoded}${"&".repeat(bytes - encoded.length)}`;
 }
 
@@ -106,31 +105,19 @@ async function addressOf(id: string): Promise<{ email: string; verified: boolean
 }
 
 async function requestChange(env: AppEnv, userId: string, email: string, at = Date.now()): Promise<URL> {
-  const mailed: MailMessage[] = [];
-  const host = createAuthHost(
-    {
-      mail: () => ({
-        send: (message) => {
-          mailed.push(message);
-          return Promise.resolve(ok());
-        },
-      }),
-      passkeyRpId: () => "example.com",
-    },
-    quietChannels,
-    routes.emailChangeConfirm.href(),
-  );
+  const outbox = createRecordingMailTransport();
+  const host = createAuthHost({ mail: () => outbox, passkeyRpId: () => "example.com" }, quietChannels, routes.emailChangeConfirm.href());
   const collected = collectExecutionContext();
   const c = createTestContext<AppEnv>(new Request(SITE_ORIGIN), { env, executionCtx: collected.executionCtx });
   sessionCtx.set(c, createSession());
   const requested = await (await host.services(c as never)).emailChange.request(userId, email, at);
   expect(requested.ok).toBe(true);
   await collected.drain();
-  return linkIn(mailed[0]?.text ?? "");
+  return linkIn(outbox.sent[0]?.text ?? "");
 }
 
-// The notifier puts the link on its own line, after the sentence and a blank line.
 function linkIn(text: string): URL {
+  // The notifier puts the link on its own line, after the sentence and a blank line.
   return new URL(text.split("\n")[2] ?? "", "https://no-link.invalid");
 }
 
@@ -151,7 +138,6 @@ function sessionCookieOf(res: Response): string {
   );
 }
 
-// A browser submits every named control the form rendered, not the fields a test remembered to build.
 function formBody(html: string): URLSearchParams {
   const form = findElement(html, "form");
   const body = new URLSearchParams();
@@ -386,7 +372,6 @@ describe("POST /auth/email-change/confirm", () => {
     expect(sent.length).toBe(mailedBefore);
   });
 
-  // A newer request restamps `email_change_requested_at`, which every earlier link carries.
   it("answers 409 with the replaced-link copy for an approve token a newer request superseded, forwarding nothing", async () => {
     await seed(USER_ID, USER_EMAIL, true);
     const env = sqliteEnv();

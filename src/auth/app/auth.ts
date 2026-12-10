@@ -1,6 +1,6 @@
 import { CoreIcon } from "@assets";
 import type { Forge, MiddlewareContribution } from "@y-core/forge/app";
-import { AUTH_SECOND_FACTORS, purgeAuthEphemera, purgeStaleTotpSecrets } from "@y-core/forge/auth";
+import { AUTH_SECOND_FACTORS, createMailAuthNotifier, purgeAuthEphemera, purgeStaleTotpSecrets } from "@y-core/forge/auth";
 import type { TotpSecretPurgeOptions } from "@y-core/forge/auth";
 import {
   createAuthBackChannelService,
@@ -42,7 +42,6 @@ import {
   TOTP_SECRET_IDLE_MS,
 } from "../../app/config";
 import type { AppEnv, AppLogChannels, DevWiring } from "../../app/types";
-import { createAuthNotifier } from "../../notify/services/auth-notifier";
 import { accountMap, adminMap, APPROVAL_PATH, authMap, issuerAdminMap, issuerMap } from "./routes";
 
 /** The auth host as the composition root mounts it: its chain contributions, its routes, the back channel's service and the scheduled purge. */
@@ -60,9 +59,9 @@ export interface AuthHost {
 const paths = { auth: createAuthPaths(authMap), account: createAuthPaths(accountMap), admin: createAuthPaths(adminMap) };
 const turnstile: AuthTurnstileOptions<AppEnv> = {};
 
-// The authenticator app comes first: forge owes the offers in the order they are written.
 function secondFactorOffers(rpId: DevWiring["passkeyRpId"]): AuthSecondFactorOffers<AppEnv> {
   return {
+    // Forge owes the offers in the order they are written, so the mandatory authenticator app comes first.
     "totp-app": { issuer: (c) => configStore.get(c.env).site.name, requirement: "mandatory" },
     passkey: {
       rpId,
@@ -73,8 +72,8 @@ function secondFactorOffers(rpId: DevWiring["passkeyRpId"]): AuthSecondFactorOff
   };
 }
 
-// The scheduled handler has no request to build factor services from, so the purge reads the kinds off the request-time offers.
 function listOfferedFactors(offers: AuthSecondFactorOffers<AppEnv>): TotpSecretPurgeOptions["factors"] {
+  // The scheduled handler has no request to build factor services from, so the purge reads the kinds off these offers.
   const offered = AUTH_SECOND_FACTORS.filter((kind) => offers[kind] !== undefined);
   return { offered, mandatory: offered.filter((kind) => offers[kind]?.requirement === "mandatory") };
 }
@@ -106,8 +105,9 @@ export function createAuthHost(wiring: Pick<DevWiring, "mail" | "passkeyRpId">, 
     auth: { ring: resolveAuthRing },
     db: (c) => createD1Client(c.env.DB),
     notifier: (c) => {
-      const channels = logChannels(c.env);
-      return createAuthNotifier(wiring.mail(channels, configStore.get(c.env).mail), channels);
+      const config = configStore.get(c.env);
+      const logger = createLogger("auth", { channels: logChannels(c.env) });
+      return createMailAuthNotifier(wiring.mail({ ...config.mail, senderName: config.site.name }, logger), { logger });
     },
     defer: (c) => (work) => c.executionCtx.waitUntil(work),
     confirmUrl: (c, token) => `${configStore.get(c.env).site.url.origin}${confirmPath}?token=${encodeURIComponent(token)}`,
@@ -129,6 +129,7 @@ export function createAuthHost(wiring: Pick<DevWiring, "mail" | "passkeyRpId">, 
     rateLimit: authLimit,
     ring: resolveCsrfRing,
     turnstile,
+    icon: CoreIcon,
   });
   const contributions: readonly MiddlewareContribution<AppEnv>[] = [
     {

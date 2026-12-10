@@ -13,7 +13,7 @@ import pkg from "../package.json" with { type: "json" };
 const ROOT = resolveAppRoot();
 
 const CLIENT_DIRS = ["src/client"];
-const SERVER_DIRS = ["src/app", "src/controllers", "src/views", "src/auth/app", "src/notify/services"];
+const SERVER_DIRS = ["src/app", "src/controllers", "src/views", "src/auth/app"];
 
 export default defineStepsConfig({
   tiers: mergeTiers(

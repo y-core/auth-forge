@@ -21,6 +21,7 @@ const secrets = defineSecrets({
     kind: "provided",
     source: `the code an account presents to claim the first administrator role — ${OPENSSL_HEX}`,
     schema: v.pipe(v.string(), v.minLength(32)),
+    optional: true,
   },
   EMAIL_API_KEY: { kind: "provided", source: "an API key from the MailChannels console", schema: v.string(), host: "api.mailchannels.net" },
   TURNSTILE_SECRET_KEY: {

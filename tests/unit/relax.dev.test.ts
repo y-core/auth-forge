@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it } from "bun:test";
 
+import { createLogger } from "@y-core/forge/logging";
+import type { MailChannelsConfig, MailMessage } from "@y-core/forge/services/mail";
 import { captureLogs, createTestContext } from "@y-core/forge/testing";
 
 import { createDevWiring, devWiring } from "../../src/app/relax.dev";
 import type { AppEnv } from "../../src/app/types";
-import { createAuthNotifier } from "../../src/notify/services/auth-notifier";
-import type { MailChannelsConfig } from "../../src/notify/services/mail";
 import { CONFIG_ENV } from "../env";
 
 const CONFIG: MailChannelsConfig = {
@@ -14,6 +14,8 @@ const CONFIG: MailChannelsConfig = {
   from: "sender@example.test",
   senderName: "Test Sender",
 };
+
+const MESSAGE: MailMessage = { to: ["alice@example.test"], subject: "Your sign-in code", text: "Your sign-in code is 424242" };
 
 const realFetch = globalThis.fetch;
 
@@ -35,30 +37,18 @@ function contextServing(origin: string) {
 }
 
 describe("createDevWiring — mail", () => {
-  it("delivers a sign-in code mail to the log channel, and to no provider", async () => {
+  it("writes a size-only mail.deliver record in an unarmed run, and posts to no provider", async () => {
     const urls = recordFetches();
     const { channel, records } = captureLogs();
-    const notifier = createAuthNotifier(createDevWiring().mail([channel], CONFIG), [channel]);
 
-    const result = await notifier.send(
-      { to: "alice@example.test", kind: "otp", code: "424242", expiresAt: Date.UTC(2026, 11, 9, 14, 5) },
-      new AbortController().signal,
-    );
+    const sent = await createDevWiring()
+      .mail(CONFIG, createLogger("auth", { channels: [channel] }))
+      .send(MESSAGE);
 
-    expect(result).toEqual({ ok: true, data: undefined });
+    expect(sent).toEqual({ ok: true, data: { provider: "dev", messageId: null } });
     expect(urls).toEqual([]);
     expect(records.map(({ timestamp: _timestamp, ...rest }) => rest)).toEqual([
-      {
-        level: "info",
-        prefix: "mail",
-        message: "mail.deliver",
-        data: {
-          to: ["alice@example.test"],
-          subject: "Your sign-in code",
-          text: "Your sign-in code is 424242\n\nIt expires at 2026-12-09 14:05 UTC.\n\nIf this was not you, contact your administrator.",
-        },
-      },
-      { level: "info", prefix: "auth", message: "auth.notify", data: { kind: "otp", outcome: "sent" } },
+      { level: "info", prefix: "auth", message: "mail.deliver", data: { recipients: 1, bytes: 27 } },
     ]);
   });
 });
@@ -83,8 +73,8 @@ describe("devWiring — in a build nothing armed", () => {
     const { channel, records } = captureLogs();
 
     await devWiring()
-      .mail([channel], CONFIG)
-      .send({ to: ["alice@example.test"], subject: "Your sign-in code", text: "Your sign-in code is 424242" }, new AbortController().signal);
+      .mail(CONFIG, createLogger("auth", { channels: [channel] }))
+      .send(MESSAGE);
 
     expect(urls).toEqual(["https://mail.test/tx/v1/send"]);
     expect(records).toEqual([]);

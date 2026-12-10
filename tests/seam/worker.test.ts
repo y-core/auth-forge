@@ -8,7 +8,7 @@ import { AUTH_UNVERIFIED_USER_TTL_MS } from "@y-core/forge/auth";
 import { createAuthCodeStore } from "@y-core/forge/auth/issuer";
 import { createRouter, Route } from "@y-core/forge/router";
 import { createD1Client } from "@y-core/forge/storage/db";
-import { captureLogs, createFakeAuthD1, createMockExecutionContext } from "@y-core/forge/testing";
+import { captureLogs, createFakeAuthD1, createFakeExecutionContext } from "@y-core/forge/testing";
 import { openBunD1 } from "@y-core/forge/testing/d1/bun";
 import type { TestD1 } from "@y-core/forge/testing/d1/bun";
 import { matchesAllowExpression } from "@y-core/forge/testing/zone";
@@ -36,7 +36,7 @@ describe("AuthBackChannel", () => {
   });
 
   it("delegates to the back-channel service, which refuses a call naming no client", async () => {
-    const entrypoint = new AuthBackChannel(createMockExecutionContext() as never, createMinimumEnv());
+    const entrypoint = new AuthBackChannel(createFakeExecutionContext() as never, createMinimumEnv());
 
     expect(await entrypoint.userExists(undefined)).toEqual({ ok: false, error: "invalid_client" });
   });
@@ -95,7 +95,7 @@ describe("scheduled", () => {
     await db.binding.exec(`INSERT INTO auth_challenges (key, value, expires_at) VALUES ('auth:challenge||live', '{}', ${at + 60_000})`);
     expect((await db.rows("SELECT key FROM auth_challenges")).length).toBe(2);
 
-    await workerModule.scheduled?.(triggerAt(at), sqliteEnv(), createMockExecutionContext() as never);
+    await workerModule.scheduled?.(triggerAt(at), sqliteEnv(), createFakeExecutionContext() as never);
 
     expect(await db.rows("SELECT key FROM auth_challenges")).toEqual([{ key: "auth:challenge||live" }]);
   });
@@ -163,12 +163,10 @@ function routePatterns(target: unknown): string[] {
   return Object.values(target).flatMap(routePatterns);
 }
 
-// A concrete request path: each `:param` segment filled with an id-shaped value.
 function requestPath(pattern: string): string {
   return pattern.replace(/:\w+/g, STALE_ID);
 }
 
-// fetch-router decides, as it does for the app, which pattern answers a path.
 function answeredBy(patterns: readonly string[]): (path: string) => Promise<boolean> {
   const router = createRouter();
   for (const pattern of new Set(patterns)) router.map(new Route("ANY", pattern), () => new Response(null, { status: 204 }));
@@ -187,7 +185,6 @@ interface ZonePlan {
   requested: string[];
 }
 
-// A zone that holds no rules yet makes the report carry every rule forge would write.
 function planZone(): ZonePlan {
   const root = fileURLToPath(new URL("../..", import.meta.url));
   const forge = fileURLToPath(new URL("../../node_modules/.bin/forge", import.meta.url));
@@ -202,10 +199,10 @@ function planZone(): ZonePlan {
   return { report: JSON.parse(run.stdout) as ZoneReport, requested };
 }
 
-// `matchesAllowExpression` evaluates path clauses only, so the rule's `http.host` envelope comes off first.
 function allowedPaths(report: ZoneReport): string {
   const firewall = report.phases.find((phase) => phase.phase === "http_request_firewall_custom");
   const expression = firewall?.desired[0]?.expression ?? "";
+  // `matchesAllowExpression` evaluates path clauses only, so the rule's `http.host` envelope comes off first.
   const open = `(http.host eq ${JSON.stringify(report.zone)} and not (`;
   if (!expression.startsWith(open) || !expression.endsWith("))")) throw new Error(`not an allow-list rule: ${expression}`);
   return expression.slice(open.length, -2);

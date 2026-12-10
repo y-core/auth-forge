@@ -13,6 +13,7 @@ import { securityHeaders } from "../../src/app/config";
 import FIXTURES from "../../src/app/secrets.fixtures";
 import type { AppEnv } from "../../src/app/types";
 import { createWorker } from "../../src/worker";
+import { CONFIG_ENV } from "../env";
 import { app } from "./app";
 import { CLIENT_IP, SITE_ORIGIN, createAuthEnv, createLimiters, createMinimumEnv } from "./bindings";
 
@@ -150,8 +151,8 @@ const CALLBACK = "https://notes.example.test/auth/callback";
 
 const SITE_HOSTNAME = new URL(SITE_ORIGIN).hostname;
 
-// A token the stub accepts as solved for `action` on `hostname`, as forge's own Turnstile stand-in spells it.
 function solvedToken(action: string, hostname = SITE_HOSTNAME): string {
+  // Forge's Turnstile stand-in accepts this spelling as solved for `action` on `hostname`.
   return `stand-in:${action}@${hostname}`;
 }
 
@@ -164,6 +165,7 @@ interface Siteverified {
 }
 
 interface SentMail {
+  readonly from: { readonly email: string; readonly name?: string };
   readonly to: string;
   readonly text: string;
 }
@@ -187,8 +189,12 @@ function stubNetwork(): void {
       return Response.json(solved === null ? { success: false } : { success: true, action: solved[1], hostname: solved[2] });
     }
     if (url === MAILCHANNELS_URL) {
-      const body = JSON.parse(String(init?.body)) as { personalizations: { to: { email: string }[] }[]; content: { value: string }[] };
-      sent.push({ to: body.personalizations[0]!.to[0]!.email, text: body.content[0]!.value });
+      const body = JSON.parse(String(init?.body)) as {
+        from: SentMail["from"];
+        personalizations: { to: { email: string }[] }[];
+        content: { value: string }[];
+      };
+      sent.push({ from: body.from, to: body.personalizations[0]!.to[0]!.email, text: body.content[0]!.value });
       return new Response(null, { status: 202 });
     }
     unexpected.push(url);
@@ -212,7 +218,6 @@ function seedAda(): Promise<void> {
   return seedUser(ADA_ID, ADA_EMAIL);
 }
 
-// A browser submits every named control the form rendered, not the fields a test remembered to build.
 function formBody(html: string): URLSearchParams {
   const form = findElement(html, "form");
   const body = new URLSearchParams();
@@ -224,20 +229,18 @@ function formBody(html: string): URLSearchParams {
   return body;
 }
 
-// One same-origin browser on the site's own origin, keeping its session cookie across requests; `override` replaces a header it sends.
-function openBrowser(env: AppEnv, target: typeof app = app) {
-  let cookie = "";
+function openBrowser(env: AppEnv, target: typeof app = app, jar: { cookie: string } = { cookie: "" }) {
   async function send(path: string, init: RequestInit = {}, override: Record<string, string> = {}): Promise<Response> {
     const headers = {
       "CF-Connecting-IP": CLIENT_IP,
       Origin: SITE_ORIGIN,
       "Sec-Fetch-Site": "same-origin",
-      ...(cookie === "" ? {} : { cookie }),
+      ...(jar.cookie === "" ? {} : { cookie: jar.cookie }),
       ...override,
     };
     const res = await target.request(`${SITE_ORIGIN}${path}`, { ...init, headers }, env);
     const set = res.headers.getSetCookie().find((line) => line.startsWith("__Host-session="));
-    if (set !== undefined) cookie = set.split(";")[0] ?? cookie;
+    if (set !== undefined) jar.cookie = set.split(";")[0] ?? jar.cookie;
     return res;
   }
   async function openForm(path: string): Promise<URLSearchParams> {
@@ -246,6 +249,7 @@ function openBrowser(env: AppEnv, target: typeof app = app) {
     return formBody(await res.text());
   }
   return {
+    jar,
     send,
     openForm,
     submit: (path: string, body: URLSearchParams, override: Record<string, string> = {}) => send(path, { method: "POST", body }, override),
@@ -298,6 +302,7 @@ describe("Turnstile on the sign-in form", () => {
     expect(res.headers.get("location")).toBe("/auth/verify");
     expect(siteverified).toEqual([{ secret: TURNSTILE_SECRET, response: token, remoteip: CLIENT_IP }]);
     expect(sent.map((mail) => mail.to)).toEqual([ADA_EMAIL]);
+    expect(sent.map((mail) => mail.from)).toEqual([{ email: CONFIG_ENV.EMAIL_FROM ?? "", name: "Fleet sign-in" }]);
   });
 
   it("refuses a POST with a valid CSRF token and origin but no Turnstile token with 422, never asking siteverify and mailing nothing", async () => {
@@ -332,9 +337,10 @@ const APPROVE = "/auth/approve?next=%2Fadmin%2Felevate";
 // A 64-hex code of the configured code's shape that is not the configured code.
 const WRONG_APPROVAL_CODE = "0".repeat(64);
 
-// Forge's approval prompt takes no icon, so its refusal carries none of the sign-in forms' alert glyph.
 const APPROVAL_REFUSED =
-  `<p data-slot="field-error" class="text-sm font-normal text-destructive-text" id="field-code-error">` + "Approval failed. Please try again.</p>";
+  `<p data-slot="field-error" class="text-sm font-normal text-destructive-text" id="field-code-error">` +
+  `<svg data-slot="icon" viewBox="0 0 24 24" class="me-2 inline-block size-4" aria-hidden="true"><use href="${assets.path("svg/sprite.svg")}#icon-alert"></use></svg>` +
+  "Approval failed. Please try again.</p>";
 
 async function approvalForm(browser: Browser, code: string, token: string | null): Promise<URLSearchParams> {
   const body = await browser.openForm(APPROVE);
@@ -466,8 +472,7 @@ const ELEVATE = "/admin/elevate";
 
 function withApprovalCode(code: string | undefined): AppEnv {
   const { ADMIN_APPROVAL_CODE: _configured, ...env } = sqliteEnv();
-  // `AppEnv` declares the secret required, so the unset case has to drop it from the type as well as the value.
-  return code === undefined ? (env as AppEnv) : { ...env, ADMIN_APPROVAL_CODE: code };
+  return code === undefined ? env : { ...env, ADMIN_APPROVAL_CODE: code };
 }
 
 const CLOSED_CODES = [
@@ -533,6 +538,25 @@ describe("administrator approval with no code configured", () => {
     expect(res.status).toBe(404);
     expect(await res.text()).toBe("Not Found");
   });
+
+  it.each(CLOSED_CODES)(
+    "answers 404 to a signed-in POST of the formerly configured code from a prompt opened before the code became %s, never asking siteverify",
+    async (_label, code) => {
+      const configured = openBrowser(withApprovalCode(FIXTURES.ADMIN_APPROVAL_CODE));
+      await signIn(configured);
+      const body = await approvalForm(configured, FIXTURES.ADMIN_APPROVAL_CODE, solvedToken("approval"));
+      siteverified.length = 0;
+
+      const res = await openBrowser(withApprovalCode(code), app, configured.jar).submit(APPROVE, body);
+
+      expect(res.status).toBe(404);
+      expect(await res.text()).toBe("Not Found");
+      expect(siteverified).toEqual([]);
+      const elevate = await configured.send(ELEVATE);
+      expect(elevate.status).toBe(302);
+      expect(elevate.headers.get("location")).toBe("/auth/approve?next=%2Fadmin%2Felevate");
+    },
+  );
 });
 
 describe("administrator approval code length", () => {
@@ -568,9 +592,9 @@ describe("administrator approval code length", () => {
   });
 });
 
-// Every directive written out: the Turnstile widget's script, its siteverify-bound fetches and its iframe each need Cloudflare's challenge origin.
 function expectedCsp(nonce: string): string {
   return (
+    // The Turnstile widget's script, its siteverify-bound fetches and its iframe each need Cloudflare's challenge origin.
     `default-src 'self'; script-src 'self' 'nonce-${nonce}' https://challenges.cloudflare.com; style-src 'self'; img-src 'self' data:; ` +
     "font-src 'self'; connect-src 'self' https://challenges.cloudflare.com; form-action 'self'; frame-ancestors 'none'; " +
     "frame-src 'self' https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; upgrade-insecure-requests"
@@ -594,7 +618,6 @@ function nonceOf(res: Response): string {
 
 const EXPECTED_HEADERS = { csp: expectedCsp("<nonce>"), frameOptions: "DENY", cacheControl: "no-store" };
 
-// The authenticator app is mandatory, so a session is signed in only after an emailed code, an enrollment and a step-up with the new app.
 async function signIn(browser: Browser): Promise<void> {
   const signin = await browser.submit("/auth/signin", await signinForm(browser, solvedToken("auth-signin")));
   expect(signin.headers.get("location")).toBe("/auth/verify");
@@ -748,7 +771,6 @@ const LONGEST_STATE = "s".repeat(512);
 // The longest route the journey carries `next` through.
 const LONGEST_NEXT_WRAPPER = "/account/recovery-codes/confirm?next=";
 
-// Padded with a parameter /authorize ignores until the longest URL the journey sends, `next` re-encoded included, reaches the URL limit.
 function longestAuthorizePath(clientId: string): string {
   const query = new URLSearchParams({
     response_type: "code",
@@ -774,7 +796,6 @@ interface CookieReading {
   readonly cookies: readonly string[];
 }
 
-// A browser that follows every redirect and posts each form to its own action, recording what each response sets.
 function openRecordingBrowser(env: AppEnv) {
   let cookie = "";
   const readings: CookieReading[] = [];
@@ -873,9 +894,9 @@ const CROSS_ORIGIN = [
   ["marked Sec-Fetch-Site cross-site", { "Sec-Fetch-Site": "cross-site" }],
 ] as const;
 
-// An empty `&`-separated sequence parses to no field (WHATWG URL §5.1), so the padded form submits exactly what the page rendered.
 function padForm(body: URLSearchParams, bytes: number): string {
   const encoded = body.toString();
+  // An empty `&`-separated sequence parses to no field (WHATWG URL §5.1), so the padded form submits exactly what the page rendered.
   return `${encoded}${"&".repeat(bytes - encoded.length)}`;
 }
 
@@ -893,7 +914,6 @@ function repeated(status: number, times: number): number[] {
   return Array.from({ length: times }, () => status);
 }
 
-// Signed in, the account pages serve this one; signed out, it redirects to sign-in.
 async function isSignedIn(browser: Browser): Promise<boolean> {
   return (await browser.send("/account/passkeys/new")).status === 200;
 }

@@ -1,6 +1,6 @@
 import { isDevBuildArmed, whenArmed } from "@y-core/forge/relax";
+import { createLoggingMailTransport } from "@y-core/forge/services/mail/dev";
 
-import { createLoggingMailTransport } from "../notify/services/mail.log.dev";
 import { configStore } from "./config";
 import { devWiring as strictDevWiring } from "./relax.strict";
 import type { DevWiring } from "./types";
@@ -13,7 +13,7 @@ const WRANGLER_LIVE_RELOAD_HASH = "'sha256-g5a3SrOYIecCloZ8S7M4xdT1pbYi6e7mjHrmw
 export function createDevWiring(): DevWiring {
   return {
     csp: { scriptSrc: [WRANGLER_LIVE_RELOAD_HASH] },
-    mail: createLoggingMailTransport,
+    mail: (_config, logger) => createLoggingMailTransport({ logger }),
     passkeyRpId: (c) => configStore.get(c.env).site.url.hostname,
   };
 }

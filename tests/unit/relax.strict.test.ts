@@ -1,9 +1,14 @@
 import { afterEach, describe, expect, it } from "bun:test";
 
+import { createLogger } from "@y-core/forge/logging";
+import type { MailChannelsConfig, MailMessage } from "@y-core/forge/services/mail";
 import { captureLogs } from "@y-core/forge/testing";
 
+import { configStore } from "../../src/app/config";
 import { devWiring } from "../../src/app/relax.strict";
-import type { MailChannelsConfig } from "../../src/notify/services/mail";
+import secrets from "../../src/app/secrets";
+import type { AppEnv } from "../../src/app/types";
+import { CONFIG_ENV } from "../env";
 
 const CONFIG: MailChannelsConfig = {
   apiKey: "test-mail-api-key",
@@ -12,7 +17,24 @@ const CONFIG: MailChannelsConfig = {
   senderName: "Test Sender",
 };
 
+const MESSAGE: MailMessage = { to: ["alice@example.test"], subject: "Your sign-in code", text: "Your sign-in code is 424242" };
+
+interface Posted {
+  readonly url: string;
+  readonly method: string | undefined;
+  readonly apiKey: string | null;
+}
+
 const realFetch = globalThis.fetch;
+
+function stubFetch(status: number): Posted[] {
+  const posted: Posted[] = [];
+  globalThis.fetch = ((input: string, init: RequestInit) => {
+    posted.push({ url: input, method: init.method, apiKey: new Headers(init.headers).get("x-api-key") });
+    return Promise.resolve(new Response(null, { status }));
+  }) as unknown as typeof fetch;
+  return posted;
+}
 
 afterEach(() => {
   globalThis.fetch = realFetch;
@@ -20,19 +42,47 @@ afterEach(() => {
 
 describe("devWiring (strict) — mail", () => {
   it("delivers mail by posting it to MailChannels, writing nothing to the log channel", async () => {
-    const posted: { url: string; method: string | undefined }[] = [];
-    globalThis.fetch = ((input: string, init: RequestInit) => {
-      posted.push({ url: input, method: init.method });
-      return Promise.resolve(new Response(null, { status: 202 }));
-    }) as unknown as typeof fetch;
+    const posted = stubFetch(202);
     const { channel, records } = captureLogs();
 
     const sent = await devWiring()
-      .mail([channel], CONFIG)
-      .send({ to: ["alice@example.test"], subject: "Your sign-in code", text: "Your sign-in code is 424242" }, new AbortController().signal);
+      .mail(CONFIG, createLogger("auth", { channels: [channel] }))
+      .send(MESSAGE);
 
-    expect(sent).toEqual({ ok: true, data: undefined });
-    expect(posted).toEqual([{ url: "https://mail.test/tx/v1/send", method: "POST" }]);
+    expect(sent).toEqual({ ok: true, data: { provider: "mailchannels", messageId: null } });
+    expect(posted.map(({ url, method }) => ({ url, method }))).toEqual([{ url: "https://mail.test/tx/v1/send", method: "POST" }]);
     expect(records).toEqual([]);
+  });
+
+  it("posts the configured mail group to the host EMAIL_API_KEY is declared for", async () => {
+    const posted = stubFetch(202);
+    const { channel } = captureLogs();
+
+    await devWiring()
+      .mail(configStore.get(CONFIG_ENV as unknown as AppEnv).mail, createLogger("auth", { channels: [channel] }))
+      .send(MESSAGE);
+
+    expect(posted.map(({ url, apiKey }) => ({ hostname: new URL(url).hostname, apiKey }))).toEqual([
+      { hostname: secrets.definitions.EMAIL_API_KEY.host, apiKey: CONFIG_ENV.EMAIL_API_KEY ?? "" },
+    ]);
+  });
+
+  it("answers a failure and logs it without the address, subject or text", async () => {
+    stubFetch(500);
+    const { channel, records } = captureLogs();
+
+    const sent = await devWiring()
+      .mail(CONFIG, createLogger("auth", { channels: [channel] }))
+      .send(MESSAGE);
+
+    expect({ ok: sent.ok, failure: sent.ok ? null : sent.error.failure }).toEqual({ ok: false, failure: "unknown" });
+    expect(records.map(({ timestamp: _timestamp, ...rest }) => rest)).toEqual([
+      {
+        level: "error",
+        prefix: "auth",
+        message: "mail.send.failed",
+        data: { provider: "mailchannels", failure: "unknown", status: 500, code: null },
+      },
+    ]);
   });
 });
