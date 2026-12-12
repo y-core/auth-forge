@@ -2,7 +2,7 @@
   "version": 6,
   "desired": {
     "@y-core/forge/auth/schema.sql": "9a563765b3e6f6b5962e33386bc797fa5a472fc05c9b90e468bf2c0d3c8963a8",
-    "@y-core/forge/auth/issuer/schema.sql": "bb62cf40c40c4f77fec67fce250cb8d5021ad826be33284c4e18550796adaec7"
+    "@y-core/forge/auth/issuer/schema.sql": "e86176c8a3664b8e61622d215a48e93a3ba8d7d156346478df7bc32a98eacee6"
   },
   "declared": {
     "@y-core/forge/auth/schema.sql": [
@@ -40,6 +40,8 @@
       "auth_users_webauthn_id"
     ],
     "@y-core/forge/auth/issuer/schema.sql": [
+      "auth_client_events",
+      "auth_client_events_client_id",
       "auth_client_grants",
       "auth_client_grants_client_id",
       "auth_client_sessions",
@@ -50,5 +52,5 @@
       "auth_clients_slug"
     ]
   },
-  "migrationsDigest": "665c3874f372d5a12f15f522ebebac3dd9f9690bf44e372a521e2238acb436a1"
+  "migrationsDigest": "51665343c56e546ea3bf7910d8218d219549f93bdc2463bd9d9f82143b840176"
 }

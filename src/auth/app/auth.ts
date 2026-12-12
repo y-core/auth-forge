@@ -1,15 +1,16 @@
 import { CoreIcon } from "@assets";
 import type { Forge, MiddlewareContribution } from "@y-core/forge/app";
-import { AUTH_SECOND_FACTORS, createMailAuthNotifier, purgeAuthEphemera, purgeStaleTotpSecrets } from "@y-core/forge/auth";
-import type { TotpSecretPurgeOptions } from "@y-core/forge/auth";
+import { createMailAuthNotifier, purgeAuthEphemera, purgeStaleTotpSecrets } from "@y-core/forge/auth";
 import {
   createAuthBackChannelService,
+  createAuthClientEventStore,
   createAuthClientGrantStore,
   createAuthClientStore,
   createAuthCodeStore,
   createAuthIssuerAdminGuards,
   createAuthIssuerGuards,
   createAuthIssuerJourney,
+  purgeAuthClientEvents,
   registerAuthIssuer,
   registerAuthIssuerAdmin,
 } from "@y-core/forge/auth/issuer";
@@ -20,13 +21,14 @@ import {
   createAuthRequestServices,
   defineApproval,
   listAuthEnrollmentPaths,
+  listAuthSecondFactorKinds,
   registerAccount,
   registerAdmin,
   registerApproval,
   registerAuth,
   resolveAuth,
 } from "@y-core/forge/auth/web";
-import type { AuthRequestServicesResolver, AuthSecondFactorOffers, AuthTurnstileOptions, AuthWebOptions } from "@y-core/forge/auth/web";
+import type { AuthSecondFactorOffers, AuthTurnstileOptions, AuthWebOptions } from "@y-core/forge/auth/web";
 import type { AppContext } from "@y-core/forge/context";
 import { createLogger } from "@y-core/forge/logging";
 import { createAnonymousSession } from "@y-core/forge/session";
@@ -52,8 +54,7 @@ export interface AuthHost {
   /** Mounts the auth routes, the approval prompt, and the account, admin, issuer and issuer-admin routes, after the app's own. */
   readonly register: (app: Forge<AppEnv>) => void;
   readonly backChannel: AuthBackChannelService<AppEnv>;
-  readonly services: AuthRequestServicesResolver<AppEnv>;
-  /** Purges the auth rows lapsed at `at` and the stale authenticator-app secrets, throwing on any store failure. */
+  /** Purges the auth rows lapsed at `at`, the stale authenticator-app secrets and the lapsed client events, throwing on any store failure. */
   readonly purge: (env: AppEnv, at: number) => Promise<void>;
 }
 
@@ -73,14 +74,8 @@ function secondFactorOffers(rpId: DevWiring["passkeyRpId"]): AuthSecondFactorOff
   };
 }
 
-function listOfferedFactors(offers: AuthSecondFactorOffers<AppEnv>): TotpSecretPurgeOptions["factors"] {
-  // The scheduled handler has no request to build factor services from, so the purge reads the kinds off these offers.
-  const offered = AUTH_SECOND_FACTORS.filter((kind) => offers[kind] !== undefined);
-  return { offered, mandatory: offered.filter((kind) => offers[kind]?.requirement === "mandatory") };
-}
-
 function createAuthPurge(offers: AuthSecondFactorOffers<AppEnv>, logChannels: AppLogChannels): AuthHost["purge"] {
-  const factors = listOfferedFactors(offers);
+  const factors = listAuthSecondFactorKinds(offers);
   return async (env, at) => {
     const db = createD1Client(env.DB);
     const logger = createLogger("auth", { channels: logChannels(env) });
@@ -90,17 +85,25 @@ function createAuthPurge(offers: AuthSecondFactorOffers<AppEnv>, logChannels: Ap
     const secrets = await purgeStaleTotpSecrets(db, at, { keys: await resolveAuthRing(env), idleForMs: TOTP_SECRET_IDLE_MS, factors });
     if (!secrets.ok) throw secrets.error;
     logger.info("auth.purge.totp", { ...secrets.data });
+    const clientEvents = await purgeAuthClientEvents(db, at);
+    if (!clientEvents.ok) throw clientEvents.error;
+    logger.info("auth.purge.clientEvents", { ...clientEvents.data });
     await logger.flush();
   };
 }
 
 function issuerStores(c: AppContext<AppEnv>): AuthIssuerStores & AuthIssuerAdminStores {
   const db = createD1Client(c.env.DB);
-  return { clients: createAuthClientStore(db), grants: createAuthClientGrantStore(db), codes: createAuthCodeStore(db) };
+  return {
+    clients: createAuthClientStore(db),
+    grants: createAuthClientGrantStore(db),
+    codes: createAuthCodeStore(db),
+    events: createAuthClientEventStore(db),
+  };
 }
 
-/** Builds the auth host over the build's mail transport and passkey RP ID, logging to `logChannels` and mailing links to `confirmPath`. */
-export function createAuthHost(wiring: Pick<DevWiring, "mail" | "passkeyRpId">, logChannels: AppLogChannels, confirmPath: string): AuthHost {
+/** Builds the auth host over the build's mail transport and passkey RP ID, logging to `logChannels`. */
+export function createAuthHost(wiring: Pick<DevWiring, "mail" | "passkeyRpId">, logChannels: AppLogChannels): AuthHost {
   const offers = secondFactorOffers(wiring.passkeyRpId);
   const resolveServices = createAuthRequestServices<AppEnv>({
     auth: { ring: resolveAuthRing },
@@ -111,8 +114,9 @@ export function createAuthHost(wiring: Pick<DevWiring, "mail" | "passkeyRpId">, 
       return createMailAuthNotifier(wiring.mail({ ...config.mail, senderName: config.site.name }, logger), { logger });
     },
     defer: (c) => (work) => c.executionCtx.waitUntil(work),
-    confirmUrl: (c, token) => `${configStore.get(c.env).site.url.origin}${confirmPath}?token=${encodeURIComponent(token)}`,
-    unlockUrl: (c, token) => `${configStore.get(c.env).site.url.origin}${paths.auth.unlock({ token })}`,
+    confirmUrl: (c, token) =>
+      `${configStore.get(c.env).site.url.origin}${paths.account.emailChangeConfirm.show(null, { searchParams: { token } })}`,
+    unlockUrl: (c, token) => `${configStore.get(c.env).site.url.origin}${paths.auth.unlock(null, { searchParams: { token } })}`,
     secondFactors: offers,
   });
   const options: AuthWebOptions<AppEnv> = {
@@ -150,7 +154,7 @@ export function createAuthHost(wiring: Pick<DevWiring, "mail" | "passkeyRpId">, 
       enrollment,
       web: options,
       origin: originPolicy,
-      rateLimit: { auth: authLimit, account: frontLimit, admin: adminLimit },
+      rateLimit: { auth: authLimit, account: frontLimit, admin: adminLimit, "account.emailChangeConfirm": authLimit },
       approval,
     }),
     approval.contribution,
@@ -171,11 +175,10 @@ export function createAuthHost(wiring: Pick<DevWiring, "mail" | "passkeyRpId">, 
       registerApproval(app, approval);
       registerAccount(app, accountMap, options);
       registerAdmin(app, adminMap, options);
-      registerAuthIssuer(app, issuerMap, { auth: options, stores: issuerStores });
+      registerAuthIssuer(app, issuerMap, { auth: options, stores: issuerStores, publicOrigin: (c) => configStore.get(c.env).site.url.origin });
       registerAuthIssuerAdmin(app, issuerAdminMap, { auth: options, stores: issuerStores });
     },
     backChannel: createAuthBackChannelService<AppEnv>({ db: (env) => createD1Client(env.DB), services: resolveServices }),
-    services: resolveServices,
     purge: createAuthPurge(offers, logChannels),
   };
 }

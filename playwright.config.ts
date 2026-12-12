@@ -34,6 +34,8 @@ export default defineConfig({
   ...(isWorkerdOnlyRun(process.argv)
     ? {}
     : {
+        // Runs after `webServer` starts, so it migrates and seeds the state the server just cleared; a workerd-only run has neither.
+        globalSetup: "./tests/browser/global.setup.ts",
         webServer: {
           command: `bun run build:assets && ${command}`,
           stdout: "pipe",

@@ -95,6 +95,8 @@
           "TURNSTILE_SECRET_KEY",
           "TURNSTILE_SITE_KEY",
           "HEALTH_SECRET",
+          "ADMIN_APPROVAL_CODE",
+          "DEV_MAILBOX_TOKEN",
         ],
       },
       "d1_databases": [

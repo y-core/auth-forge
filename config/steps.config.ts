@@ -13,9 +13,9 @@ import pkg from "../package.json" with { type: "json" };
 const ROOT = resolveAppRoot();
 
 const CLIENT_DIRS = ["src/client"];
-const SERVER_DIRS = ["src/app", "src/controllers", "src/views", "src/auth/app"];
+const SERVER_DIRS = ["src/app", "src/views", "src/auth/app"];
 
-export default defineStepsConfig({
+export const stepsConfig = defineStepsConfig({
   tiers: mergeTiers(
     mergeTiers(
       createCloudflareWorkerSteps({

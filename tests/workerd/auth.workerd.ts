@@ -4,7 +4,7 @@ import type { ServedWorker } from "@y-core/forge/testing/harness";
 import { findElements, readAttribute } from "@y-core/forge/testing/markup";
 import { deriveTotpCodes } from "@y-core/forge/testing/totp";
 
-import FIXTURES from "../../src/app/secrets.fixtures";
+import { fixtures } from "../../src/app/secrets.fixtures";
 
 const APPROVE = "/auth/approve?next=%2Fadmin%2Felevate";
 const ELEVATE = "/admin/elevate";
@@ -181,7 +181,7 @@ function fieldErrorsOf(html: string): string[] {
 
 async function elevateAda(): Promise<Client> {
   const ada = await settle(ADA_EMAIL, allocateIp());
-  expect(expectRedirect(await approve(ada, FIXTURES.ADMIN_APPROVAL_CODE), 303)).toBe(ELEVATE);
+  expect(expectRedirect(await approve(ada, fixtures.ADMIN_APPROVAL_CODE), 303)).toBe(ELEVATE);
   expect(expectRedirect(await claim(ada), 303)).toBe("/admin/users");
   return ada;
 }
@@ -191,7 +191,7 @@ test.describe("the first administrator, through the approval code", () => {
     const ada = await settle(ADA_EMAIL, allocateIp());
 
     const prompted = await ada.send(ELEVATE);
-    const approved = await approve(ada, FIXTURES.ADMIN_APPROVAL_CODE);
+    const approved = await approve(ada, fixtures.ADMIN_APPROVAL_CODE);
     const elevatePage = await ada.send(ELEVATE);
     const claimed = await claim(ada);
     const clients = await ada.send("/admin/clients");
@@ -227,7 +227,7 @@ test.describe("the first administrator, through the approval code", () => {
     await elevateAda();
     const bob = await settle(BOB_EMAIL, allocateIp());
 
-    const approved = await approve(bob, FIXTURES.ADMIN_APPROVAL_CODE);
+    const approved = await approve(bob, fixtures.ADMIN_APPROVAL_CODE);
     const claimed = await claim(bob);
 
     expect(expectRedirect(approved, 303)).toBe(ELEVATE);

@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { renderSitemapXml, resolveSiteConfig } from "@y-core/forge/site";
 
-import siteConfig from "../../config/site.config";
+import { siteConfig } from "../../config/site.config";
 
 function readBuilt(file: string): string {
   return readFileSync(fileURLToPath(new URL(`../../public/${file}`, import.meta.url)), "utf8");

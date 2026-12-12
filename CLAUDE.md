@@ -73,7 +73,7 @@ the composition root, the entry split, and anything about this application's sha
 | Adding… | Goes to | Recipe |
 | --- | --- | --- |
 | global middleware or a guard group | `src/app/middleware.ts`, in the boundaries order — never inline in a controller | `BOUNDARIES.md` §2a, §2b |
-| a back-channel method | the `AuthBackChannel` entrypoint in `src/worker.ts` only, delegating to forge's back-channel service | `APP_ARCHITECTURE.md` §1a |
+| a back-channel method | upstream in `/src/forge/src/auth/issuer`: `AuthBackChannel` in `src/worker.ts` is forge's `createAuthBackChannelEntrypoint` and holds no method of its own | `FORGE_CONSUMPTION.md` §3a, §3c |
 | a mail send or a mail transport | forge's `@y-core/forge/services/mail`, chosen per build in `#app/relax` and wrapped by `createMailAuthNotifier` in `src/auth/app/auth.ts`; nothing is added in `src/notify/services/`, and what forge lacks goes upstream to `/src/forge/src/services/mail` | `FORGE_CONSUMPTION.md` §1a, §3c |
 | a fleet-brand page override | `src/brand/views/`, handed to forge through `views` — pure, no fetching | `APP_ARCHITECTURE.md` §2d |
 | a policy value, configured scalar or binding | `src/app/config.ts` read through the validated accessor, and `wrangler.jsonc` | `APP_ARCHITECTURE.md` §3a |

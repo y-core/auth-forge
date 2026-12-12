@@ -1,11 +1,11 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 import { Forge } from "@y-core/forge/app";
-import { AUTH_UNVERIFIED_USER_TTL_MS } from "@y-core/forge/auth";
-import { createAuthCodeStore } from "@y-core/forge/auth/issuer";
+import { AUTH_SECURITY_EVENT_TTL_MS, AUTH_UNVERIFIED_USER_TTL_MS } from "@y-core/forge/auth";
+import { createAuthClientStore, createAuthCodeStore } from "@y-core/forge/auth/issuer";
 import { createRouter, Route } from "@y-core/forge/router";
 import { createD1Client } from "@y-core/forge/storage/db";
 import { captureLogs, createFakeAuthD1, createFakeExecutionContext } from "@y-core/forge/testing";
@@ -14,6 +14,7 @@ import type { TestD1 } from "@y-core/forge/testing/d1/bun";
 import { matchesAllowExpression } from "@y-core/forge/testing/zone";
 
 import { securityHeaders } from "../../src/app/config";
+import { fixtures } from "../../src/app/secrets.fixtures";
 import type { AppEnv, AppLogChannels } from "../../src/app/types";
 import workerModule, { AuthBackChannel, createWorker, createWorkerModule } from "../../src/worker";
 import { quietChannels } from "./app";
@@ -63,6 +64,28 @@ function failingEnv(table: string) {
   return { env: { ...createMinimumEnv(), DB } as unknown as AppEnv, DB };
 }
 
+describe("GET /__dev/mail on the strict wiring", () => {
+  const flags = globalThis as { __FORGE_DEV__?: unknown };
+
+  afterEach(() => {
+    delete flags.__FORGE_DEV__;
+  });
+
+  it("answers 404 to a GET bearing DEV_MAILBOX_TOKEN, even in a build that defines the dev flag true", async () => {
+    flags.__FORGE_DEV__ = true;
+    const { app } = createWorker(securityHeaders, quietChannels);
+
+    const res = await app.request(
+      "/__dev/mail?to=visitor%40example.test",
+      { headers: { authorization: `Bearer ${fixtures.DEV_MAILBOX_TOKEN}` } },
+      createMinimumEnv(),
+    );
+
+    expect(res.status).toBe(404);
+    expect(await res.text()).toBe("Not Found");
+  });
+});
+
 describe("scheduled", () => {
   let db: TestD1;
 
@@ -89,6 +112,21 @@ describe("scheduled", () => {
     if (!put.ok) throw put.error;
   }
 
+  async function registerClient(): Promise<void> {
+    const created = await createAuthClientStore(createD1Client(db.binding)).create(
+      {
+        slug: "notes",
+        name: "Notes",
+        redirectUris: ["https://notes.example.test/auth/callback"],
+        postLogoutUris: [],
+        secretHash: new Uint8Array(32),
+        access: { policy: "invite" },
+      },
+      { at: Date.now(), adminId: null },
+    );
+    if (!created.ok) throw created.error;
+  }
+
   it("deletes an authorization code lapsed by the trigger's scheduled time, keeping a challenge still live then", async () => {
     const at = Date.now() + PAST_A_CODE_MS;
     await issueCode();
@@ -100,7 +138,25 @@ describe("scheduled", () => {
     expect(await db.rows("SELECT key FROM auth_challenges")).toEqual([{ key: "auth:challenge||live" }]);
   });
 
-  it("logs both purges carrying neither the address nor the code of what it deleted (BOUNDARIES §4a)", async () => {
+  it("deletes a client event once the trigger's scheduled time is past its retention, keeping the client", async () => {
+    await registerClient();
+    expect(await db.rows("SELECT action FROM auth_client_events")).toEqual([{ action: "client-created" }]);
+
+    await moduleLoggingTo(quietChannels).scheduled(triggerAt(Date.now() + AUTH_SECURITY_EVENT_TTL_MS + PAST_A_CODE_MS), sqliteEnv());
+
+    expect(await db.rows("SELECT action FROM auth_client_events")).toEqual([]);
+    expect(await db.rows("SELECT slug FROM auth_clients")).toEqual([{ slug: "notes" }]);
+  });
+
+  it("keeps a client event still inside its retention at the trigger's scheduled time", async () => {
+    await registerClient();
+
+    await moduleLoggingTo(quietChannels).scheduled(triggerAt(Date.now() + AUTH_SECURITY_EVENT_TTL_MS - PAST_A_CODE_MS), sqliteEnv());
+
+    expect(await db.rows("SELECT action FROM auth_client_events")).toEqual([{ action: "client-created" }]);
+  });
+
+  it("logs all three purges carrying neither the address nor the code of what it deleted (BOUNDARIES §4a)", async () => {
     const created = Date.now() - AUTH_UNVERIFIED_USER_TTL_MS - 1;
     await db.binding.exec(
       `INSERT INTO auth_users (id, email, email_key, email_verified_at, is_admin, created_at, updated_at)
@@ -113,7 +169,7 @@ describe("scheduled", () => {
 
     expect(await db.rows("SELECT email FROM auth_users")).toEqual([]);
     expect(await db.rows("SELECT key FROM auth_challenges")).toEqual([]);
-    expect(capture.records.map((record) => record.message)).toEqual(["auth.purge.ephemera", "auth.purge.totp"]);
+    expect(capture.records.map((record) => record.message)).toEqual(["auth.purge.ephemera", "auth.purge.totp", "auth.purge.clientEvents"]);
     const logged = JSON.stringify(capture.records);
     expect([STALE_EMAIL, CODE].filter((secret) => logged.includes(secret))).toEqual([]);
   });
@@ -129,14 +185,27 @@ describe("scheduled", () => {
     expect(DB.calls.filter((call) => call.sql.includes("auth_factors"))).toEqual([]);
   });
 
-  it("throws when the store fails the authenticator-secret purge", async () => {
-    const { env } = failingEnv("auth_factors");
+  it("throws when the store fails the authenticator-secret purge, never reaching the client-event purge", async () => {
+    const { env, DB } = failingEnv("auth_factors");
 
     await expect(moduleLoggingTo(quietChannels).scheduled(triggerAt(Date.now()), env)).rejects.toMatchObject({
       name: "AuthStoreError",
       code: "unavailable",
       message: 'auth store unavailable during "factors.purgeStaleTotpSecrets"',
     });
+    expect(DB.calls.filter((call) => call.sql.includes("auth_client_events"))).toEqual([]);
+  });
+
+  it("throws when the store fails the client-event purge, logging the two purges before it", async () => {
+    const { env } = failingEnv("auth_client_events");
+    const capture = captureLogs();
+
+    await expect(moduleLoggingTo(() => [capture.channel]).scheduled(triggerAt(Date.now()), env)).rejects.toMatchObject({
+      name: "AuthStoreError",
+      code: "unavailable",
+      message: 'auth store unavailable during "clientEvents.purge"',
+    });
+    expect(capture.records.map((record) => record.message)).toEqual(["auth.purge.ephemera", "auth.purge.totp"]);
   });
 });
 

@@ -1,15 +1,16 @@
 import type { SecretFixtures } from "@y-core/forge/config";
 
-import type secrets from "./secrets";
+import type { secrets } from "./secrets";
 
 // Turnstile's secret is Cloudflare's always-pass testing secret, which only an armed build accepts: the
 // browser suite's `forge cf dev --tests` is one. Its site key is a placeholder, since a test needs only a value present.
-export default {
+export const fixtures = {
   APP_KEY_A: "de7bf4aef360e3a4c3254c9cec7e45d0f1fd98cc2219c62b5b07e826ba1bcc6e",
   APP_KEY_B: "6f2b4a7c0d3e5f7a9b1c3d5e9c1c1c5f57bd50b8b2df5b6d5a51c5cb3a8e9d1e",
   AUTH_KEY_A: "9c1c1c5f57bd50b8b2df5b6d5a51c5cb3a8e9d1e6f2b4a7c0d3e5f7a9b1c3d5e",
   AUTH_KEY_B: "4b7d1e9a2c5f8b0e3a6d9c2f5b8e1a4d7c0f3b6e9a2d5c8f1b4e7a0d3c6f9b2e",
   ADMIN_APPROVAL_CODE: "3d5e9c1c1c5f57bd50b8b2df5b6d5a51c5cb3a8e9d1e6f2b4a7c0d3e5f7a9b1c",
+  DEV_MAILBOX_TOKEN: "8a1f3c5e7b9d2f4a6c8e0b1d3f5a7c9e2b4d6f8a0c1e3b5d7f9a2c4e6b8d0f1a",
   EMAIL_API_KEY: "test-api-key",
   TURNSTILE_SECRET_KEY: "1x0000000000000000000000000000000AA",
   TURNSTILE_SITE_KEY: "test-site-key",

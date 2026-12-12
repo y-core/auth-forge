@@ -44,6 +44,7 @@ export const EnvSchema = v.object({
   TURNSTILE_SITE_KEY: v.string(),
   HEALTH_SECRET: v.string(),
   ADMIN_APPROVAL_CODE: v.optional(v.string()),
+  DEV_MAILBOX_TOKEN: v.optional(v.string()),
   SITE_INDEXABLE: v.optional(v.string()),
   SITE_ORIGIN: v.optional(v.string()),
 });

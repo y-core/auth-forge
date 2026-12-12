@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
 import { assets } from "@assets";
+import { AUTH_OTP_GUESS_CEILING, AUTH_OTP_MAX_ATTEMPTS } from "@y-core/forge/auth";
 import { createAuthClientGrantStore, createAuthClientStore } from "@y-core/forge/auth/issuer";
 import { FORM_MAX_BYTES_DEFAULT } from "@y-core/forge/form";
 import { createD1Client } from "@y-core/forge/storage/db";
@@ -10,7 +11,7 @@ import type { TestD1 } from "@y-core/forge/testing/d1/bun";
 import { deriveTotpCodes } from "@y-core/forge/testing/totp";
 
 import { securityHeaders } from "../../src/app/config";
-import FIXTURES from "../../src/app/secrets.fixtures";
+import { fixtures } from "../../src/app/secrets.fixtures";
 import type { AppEnv } from "../../src/app/types";
 import { createWorker } from "../../src/worker";
 import { CONFIG_ENV } from "../env";
@@ -42,6 +43,8 @@ function readRedirect(response: Response) {
   const location = new URL(response.headers.get("location") ?? "", "https://location.invalid");
   return { status: response.status, origin: location.origin, pathname: location.pathname, query: Object.fromEntries(location.searchParams) };
 }
+
+const EMAIL_CHANGE_CONFIRM = "/account/email-change/confirm";
 
 function withoutLimiter(name: keyof ReturnType<typeof createLimiters>): AppEnv {
   const { [name]: _absent, ...bound } = createLimiters();
@@ -123,10 +126,32 @@ describe("auth host rate limits", () => {
     expect((await get("/auth/signup", env)).status).toBe(200);
   });
 
+  it("answers the 11th GET of the email-change link's page from one client with 429, on the sign-in limit rather than the account pages'", async () => {
+    const env = createAuthEnv();
+    const statuses: number[] = [];
+    let last: Response | undefined;
+    for (let attempt = 0; attempt < 11; attempt += 1) {
+      last = await get(EMAIL_CHANGE_CONFIRM, env);
+      statuses.push(last.status);
+    }
+
+    expect(statuses).toEqual([422, 422, 422, 422, 422, 422, 422, 422, 422, 422, 429]);
+    expect(last?.headers.get("retry-after")).toBe("60");
+    expect(await last?.text()).toBe("Too many requests. Please try again later.");
+  });
+
+  it("keys the email-change link's limit per route, so its page is still served after ten sign-in POSTs", async () => {
+    const env = createAuthEnv();
+    for (let attempt = 0; attempt < 10; attempt += 1) await postSignin(env);
+
+    expect((await get(EMAIL_CHANGE_CONFIRM, env)).status).toBe(422);
+  });
+
   it.each([
     ["AUTH_LIMITER", "/auth/signin"],
     ["AUTH_LIMITER", "/auth/verify"],
     ["AUTH_LIMITER", "/auth/approve"],
+    ["AUTH_LIMITER", EMAIL_CHANGE_CONFIRM],
     ["FRONT_LIMITER", "/account/factors"],
     ["FRONT_LIMITER", AUTHORIZE],
     ["ADMIN_LIMITER", "/admin/users"],
@@ -377,7 +402,7 @@ describe("administrator approval prompt", () => {
     const browser = openBrowser(sqliteEnv());
     const token = solvedToken("approval");
 
-    const res = await browser.submit(APPROVE, await approvalForm(browser, FIXTURES.ADMIN_APPROVAL_CODE, token));
+    const res = await browser.submit(APPROVE, await approvalForm(browser, fixtures.ADMIN_APPROVAL_CODE, token));
 
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe("/admin/elevate");
@@ -398,7 +423,7 @@ describe("administrator approval prompt", () => {
   it("refuses a POST carrying the configured code but no Turnstile token with 422, never asking siteverify", async () => {
     const browser = openBrowser(sqliteEnv());
 
-    const res = await browser.submit(APPROVE, await approvalForm(browser, FIXTURES.ADMIN_APPROVAL_CODE, null));
+    const res = await browser.submit(APPROVE, await approvalForm(browser, fixtures.ADMIN_APPROVAL_CODE, null));
 
     expect(res.status).toBe(422);
     expect(fieldErrorsOf(await res.text())).toEqual([APPROVAL_REFUSED]);
@@ -409,7 +434,7 @@ describe("administrator approval prompt", () => {
     const browser = openBrowser(sqliteEnv());
     const token = solvedToken("auth-signin");
 
-    const res = await browser.submit(APPROVE, await approvalForm(browser, FIXTURES.ADMIN_APPROVAL_CODE, token));
+    const res = await browser.submit(APPROVE, await approvalForm(browser, fixtures.ADMIN_APPROVAL_CODE, token));
 
     expect(res.status).toBe(422);
     expect(fieldErrorsOf(await res.text())).toEqual([APPROVAL_REFUSED]);
@@ -418,7 +443,7 @@ describe("administrator approval prompt", () => {
 
   it("refuses a cross-origin POST carrying the configured code with 403, never asking siteverify", async () => {
     const browser = openBrowser(sqliteEnv());
-    const body = await approvalForm(browser, FIXTURES.ADMIN_APPROVAL_CODE, solvedToken("approval"));
+    const body = await approvalForm(browser, fixtures.ADMIN_APPROVAL_CODE, solvedToken("approval"));
 
     const res = await browser.submit(APPROVE, body, { Origin: "https://evil.example" });
 
@@ -429,7 +454,7 @@ describe("administrator approval prompt", () => {
 
   it("refuses a POST carrying the configured code but no CSRF token with 403, never asking siteverify", async () => {
     const browser = openBrowser(sqliteEnv());
-    const body = await approvalForm(browser, FIXTURES.ADMIN_APPROVAL_CODE, solvedToken("approval"));
+    const body = await approvalForm(browser, fixtures.ADMIN_APPROVAL_CODE, solvedToken("approval"));
     body.delete("_csrf");
 
     const res = await browser.submit(APPROVE, body);
@@ -458,13 +483,13 @@ describe("administrator approval prompt", () => {
     const browser = openBrowser(sqliteEnv(), createWorker(securityHeaders, () => [capture.channel]).app);
 
     const refused = await browser.submit(APPROVE, await approvalForm(browser, WRONG_APPROVAL_CODE, solvedToken("approval")));
-    const approved = await browser.submit(APPROVE, await approvalForm(browser, FIXTURES.ADMIN_APPROVAL_CODE, solvedToken("approval")));
+    const approved = await browser.submit(APPROVE, await approvalForm(browser, fixtures.ADMIN_APPROVAL_CODE, solvedToken("approval")));
 
     expect([refused.status, approved.status]).toEqual([422, 303]);
     expect(capture.records.map((record) => record.message)).toContain("auth.approval.refused");
     const logged = JSON.stringify(capture.records);
     expect(logged).not.toContain(WRONG_APPROVAL_CODE);
-    expect(logged).not.toContain(FIXTURES.ADMIN_APPROVAL_CODE);
+    expect(logged).not.toContain(fixtures.ADMIN_APPROVAL_CODE);
   });
 });
 
@@ -499,7 +524,7 @@ describe("administrator approval with no code configured", () => {
   });
 
   it("sends a signed-in, enrolled and stepped-up GET /admin/elevate to the approval prompt while the code is configured", async () => {
-    const browser = openBrowser(withApprovalCode(FIXTURES.ADMIN_APPROVAL_CODE));
+    const browser = openBrowser(withApprovalCode(fixtures.ADMIN_APPROVAL_CODE));
     await signIn(browser);
 
     const res = await browser.send(ELEVATE);
@@ -542,9 +567,9 @@ describe("administrator approval with no code configured", () => {
   it.each(CLOSED_CODES)(
     "answers 404 to a signed-in POST of the formerly configured code from a prompt opened before the code became %s, never asking siteverify",
     async (_label, code) => {
-      const configured = openBrowser(withApprovalCode(FIXTURES.ADMIN_APPROVAL_CODE));
+      const configured = openBrowser(withApprovalCode(fixtures.ADMIN_APPROVAL_CODE));
       await signIn(configured);
-      const body = await approvalForm(configured, FIXTURES.ADMIN_APPROVAL_CODE, solvedToken("approval"));
+      const body = await approvalForm(configured, fixtures.ADMIN_APPROVAL_CODE, solvedToken("approval"));
       siteverified.length = 0;
 
       const res = await openBrowser(withApprovalCode(code), app, configured.jar).submit(APPROVE, body);
@@ -646,10 +671,10 @@ async function registerNotesFor(userId: string, callback = CALLBACK, postLogoutU
   const client = createD1Client(db.binding);
   const created = await createAuthClientStore(client).create(
     { slug: "notes", name: "Notes", redirectUris: [callback], postLogoutUris, secretHash: new Uint8Array(32), access: { policy: "invite" } },
-    Date.now(),
+    { at: Date.now(), adminId: null },
   );
   if (!created.ok) throw created.error;
-  const granted = await createAuthClientGrantStore(client).put({ userId, clientId: created.data.id }, "member", Date.now());
+  const granted = await createAuthClientGrantStore(client).put({ userId, clientId: created.data.id }, "member", { at: Date.now(), adminId: null });
   if (!granted.ok) throw granted.error;
   return created.data.id;
 }
@@ -798,6 +823,48 @@ describe("auth host security headers", () => {
     expect(res.status).toBe(422);
     expect(journeyAppNamesOf(await res.text())).toEqual(["Notes"]);
     expect(securityHeadersOf(res)).toEqual({ ...EXPECTED_HEADERS, csp: expectedCsp("<nonce>", `'self' ${NOTES_ORIGIN}`) });
+  });
+});
+
+// An origin the Worker can see behind a proxy or a custom route, which no relying app states as its issuer.
+const PROXIED_ORIGIN = "https://auth-forge.proxied.example.net";
+
+describe("the code redirect's issuer", () => {
+  beforeAll(async () => {
+    db = await openBunD1();
+  });
+
+  afterAll(() => db.dispose());
+
+  beforeEach(async () => {
+    await db.reset();
+    await seedAda();
+    stubNetwork();
+  });
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    expect(unexpected).toEqual([]);
+  });
+
+  it("sends the configured site origin as iss when GET /authorize arrives on another origin", async () => {
+    const browser = openBrowser(sqliteEnv());
+    await signIn(browser);
+    const clientId = await registerNotesFor(ADA_ID);
+
+    const res = await app.request(
+      `${PROXIED_ORIGIN}${authorizePath(clientId)}`,
+      { headers: { "CF-Connecting-IP": CLIENT_IP, "Sec-Fetch-Site": "cross-site", cookie: browser.jar.cookie } },
+      sqliteEnv(),
+    );
+
+    const location = new URL(res.headers.get("location") ?? "", "https://location.invalid");
+    expect(res.status).toBe(302);
+    expect({
+      target: `${location.origin}${location.pathname}`,
+      state: location.searchParams.get("state"),
+      iss: location.searchParams.get("iss"),
+    }).toEqual({ target: CALLBACK, state: "s-1", iss: SITE_ORIGIN });
   });
 });
 
@@ -1077,6 +1144,187 @@ describe("the account group's guards", () => {
   });
 });
 
+const NEW_ADA_EMAIL = "ada.lovelace@example.com";
+
+function linkIn(text: string): URL {
+  return new URL(/https?:\/\/\S+/.exec(text)?.[0] ?? "", "https://no-link.invalid");
+}
+
+describe("the email-change link the auth host mails", () => {
+  beforeAll(async () => {
+    db = await openBunD1();
+  });
+
+  afterAll(() => db.dispose());
+
+  beforeEach(async () => {
+    await db.reset();
+    await seedAda();
+    stubNetwork();
+  });
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    expect(unexpected).toEqual([]);
+  });
+
+  it("points at forge's confirmation page on the site's own origin, which offers to confirm that token", async () => {
+    const browser = openBrowser(sqliteEnv());
+    await signIn(browser);
+    const form = await browser.openForm("/account/email-change");
+    form.set("email", NEW_ADA_EMAIL);
+    form.set("cf-turnstile-response", solvedToken("auth-email-change"));
+
+    expect((await browser.submit("/account/email-change", form)).status).toBe(200);
+    const mailed = sent.at(-1);
+    const link = linkIn(mailed?.text ?? "");
+
+    expect({ to: mailed?.to, origin: link.origin, pathname: link.pathname, params: [...link.searchParams.keys()] }).toEqual({
+      to: ADA_EMAIL,
+      origin: SITE_ORIGIN,
+      pathname: EMAIL_CHANGE_CONFIRM,
+      params: ["token"],
+    });
+    const page = await browser.send(`${link.pathname}${link.search}`);
+    expect(page.status).toBe(200);
+    expect(formBody(await page.text()).get("token")).toBe(link.searchParams.get("token"));
+  });
+
+  it("logs neither address nor either token across a whole move, while logging each confirmation request (BOUNDARIES §4a)", async () => {
+    const capture = captureLogs();
+    const browser = openBrowser(sqliteEnv(), createWorker(securityHeaders, () => [capture.channel]).app);
+    await signIn(browser);
+    const form = await browser.openForm("/account/email-change");
+    form.set("email", NEW_ADA_EMAIL);
+    form.set("cf-turnstile-response", solvedToken("auth-email-change"));
+    expect((await browser.submit("/account/email-change", form)).status).toBe(200);
+
+    const approve = linkIn(sent.findLast((mail) => mail.to === ADA_EMAIL)?.text ?? "");
+    expect((await browser.submit(EMAIL_CHANGE_CONFIRM, await browser.openForm(`${approve.pathname}${approve.search}`))).status).toBe(200);
+    const move = linkIn(sent.findLast((mail) => mail.to === NEW_ADA_EMAIL)?.text ?? "");
+    expect((await browser.submit(EMAIL_CHANGE_CONFIRM, await browser.openForm(`${move.pathname}${move.search}`))).status).toBe(200);
+
+    expect(await db.rows("SELECT email FROM auth_users")).toEqual([{ email: NEW_ADA_EMAIL }]);
+    const logged = JSON.stringify(capture.records);
+    const secrets = [ADA_EMAIL, NEW_ADA_EMAIL, approve.searchParams.get("token") ?? "", move.searchParams.get("token") ?? ""];
+    expect(secrets.filter((secret) => logged.includes(secret))).toEqual([]);
+    const confirmPaths = capture.records
+      .filter((record) => record.message === "request.completed")
+      .map((record) => record.data?.["path"])
+      .filter((path) => path === EMAIL_CHANGE_CONFIRM);
+    expect(confirmPaths).toEqual([EMAIL_CHANGE_CONFIRM, EMAIL_CHANGE_CONFIRM, EMAIL_CHANGE_CONFIRM, EMAIL_CHANGE_CONFIRM]);
+  });
+});
+
+const ADA_KEY = `unhex('${ADA_ID.replaceAll("-", "")}')`;
+
+function lapseResendCooldown(): Promise<unknown> {
+  // Each code request, a locked one included, restarts the resend cooldown, which is not what this spec is about.
+  return db.binding.exec(`UPDATE auth_otp_budget SET last_issued_at = 0 WHERE user_id = ${ADA_KEY}`);
+}
+
+async function lockOutAda(browser: Browser): Promise<Response> {
+  expect((await browser.submit("/auth/signin", await signinForm(browser, solvedToken("auth-signin")))).headers.get("location")).toBe(
+    "/auth/verify",
+  );
+  const code = /code is (\d{6})/.exec(sent[0]?.text ?? "")?.[1] ?? "";
+  // One window of wrong guesses short of the lifetime ceiling.
+  await db.binding.exec(
+    `UPDATE auth_otp_budget SET failed_total = ${AUTH_OTP_GUESS_CEILING - AUTH_OTP_MAX_ATTEMPTS + 1} WHERE user_id = ${ADA_KEY}`,
+  );
+  const verify = await browser.openForm("/auth/verify");
+  verify.set("cf-turnstile-response", solvedToken("auth-verify"));
+  // Each digit moved by one, so the guess is six digits and never the one mailed.
+  verify.set(
+    "code",
+    code.replace(/\d/g, (digit) => String((Number(digit) + 1) % 10)),
+  );
+  for (let guess = 0; guess < AUTH_OTP_MAX_ATTEMPTS; guess += 1) expect((await browser.submit("/auth/verify", verify)).status).toBe(422);
+  await lapseResendCooldown();
+  return browser.submit("/auth/signin", await signinForm(browser, solvedToken("auth-signin")));
+}
+
+describe("the emailed-code unlock link the auth host mails", () => {
+  beforeAll(async () => {
+    db = await openBunD1();
+  });
+
+  afterAll(() => db.dispose());
+
+  beforeEach(async () => {
+    await db.reset();
+    await seedAda();
+    stubNetwork();
+  });
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    expect(unexpected).toEqual([]);
+  });
+
+  it("points at forge's unlock page on the site's own origin with the token as its token parameter, and spending it lets a fresh code sign in", async () => {
+    const browser = openBrowser(sqliteEnv());
+    const lockedSignin = await lockOutAda(browser);
+
+    const mailed = sent.slice(1);
+    const links = mailed.map((mail) => linkIn(mail.text));
+    expect({
+      signin: lockedSignin.headers.get("location"),
+      to: mailed.map((mail) => mail.to),
+      codes: mailed.filter((mail) => /code is \d{6}/.test(mail.text)).length,
+      links: links.map((link) => ({ origin: link.origin, pathname: link.pathname, params: [...link.searchParams.keys()] })),
+    }).toEqual({
+      signin: "/auth/verify",
+      to: [ADA_EMAIL, ADA_EMAIL],
+      codes: 0,
+      links: [
+        { origin: SITE_ORIGIN, pathname: "/auth/unlock", params: ["token"] },
+        { origin: SITE_ORIGIN, pathname: "/auth/unlock", params: ["token"] },
+      ],
+    });
+
+    const link = links[0] ?? linkIn("");
+    const unlock = await browser.openForm(`${link.pathname}${link.search}`);
+    expect(unlock.get("token")).toBe(link.searchParams.get("token"));
+    expect(readRedirect(await browser.submit("/auth/unlock", unlock))).toEqual({
+      status: 303,
+      origin: "https://location.invalid",
+      pathname: "/auth/signin",
+      query: { unlocked: "1" },
+    });
+
+    sent = [];
+    await lapseResendCooldown();
+    expect((await browser.submit("/auth/signin", await signinForm(browser, solvedToken("auth-signin")))).headers.get("location")).toBe(
+      "/auth/verify",
+    );
+    const fresh = await browser.openForm("/auth/verify");
+    fresh.set("code", /code is (\d{6})/.exec(sent[0]?.text ?? "")?.[1] ?? "");
+    fresh.set("cf-turnstile-response", solvedToken("auth-verify"));
+    expect((await browser.submit("/auth/verify", fresh)).headers.get("location")).toBe("/auth/enroll/totp");
+  });
+
+  it("logs neither the address nor an unlock token across lockout, mailed link and unlock, while logging each unlock request (BOUNDARIES §4a)", async () => {
+    const capture = captureLogs();
+    const browser = openBrowser(sqliteEnv(), createWorker(securityHeaders, () => [capture.channel]).app);
+    expect((await lockOutAda(browser)).headers.get("location")).toBe("/auth/verify");
+    const links = sent.slice(1).map((mail) => linkIn(mail.text));
+    const link = links[0] ?? linkIn("");
+
+    const unlock = await browser.openForm(`${link.pathname}${link.search}`);
+    expect(readRedirect(await browser.submit("/auth/unlock", unlock)).query).toEqual({ unlocked: "1" });
+
+    const logged = JSON.stringify(capture.records);
+    const secrets = [ADA_EMAIL, ...links.map((mailed) => mailed.searchParams.get("token") ?? "")];
+    expect({ tokens: links.length, logged: secrets.filter((secret) => logged.includes(secret)) }).toEqual({ tokens: 2, logged: [] });
+    const unlockPaths = capture.records
+      .filter((record) => record.message === "request.completed")
+      .map((record) => record.data?.["path"])
+      .filter((path) => path === "/auth/unlock");
+    expect(unlockPaths).toEqual(["/auth/unlock", "/auth/unlock"]);
+  });
+});
+
 const BOB_ID = "01890a5d-ac96-774b-bcce-b302099a8059";
 const BOB_EMAIL = "bob@example.com";
 
@@ -1111,7 +1359,7 @@ const ADMIN_WRITES: readonly AdminWrite[] = [
     label: "first-administrator claim",
     enter: async (browser) => {
       await signIn(browser);
-      const approved = await browser.submit(APPROVE, await approvalForm(browser, FIXTURES.ADMIN_APPROVAL_CODE, solvedToken("approval")));
+      const approved = await browser.submit(APPROVE, await approvalForm(browser, fixtures.ADMIN_APPROVAL_CODE, solvedToken("approval")));
       expect(approved.headers.get("location")).toBe(ELEVATE);
     },
     page: ELEVATE,

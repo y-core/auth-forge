@@ -1,7 +1,7 @@
 import { assets } from "@assets";
 import type { Forge } from "@y-core/forge/app";
 import { applyAssets, createApp, createErrorPage, createHealthChecks, serveLiveness } from "@y-core/forge/app";
-import type { AuthBackChannelCall } from "@y-core/forge/auth/issuer";
+import { createAuthBackChannelEntrypoint } from "@y-core/forge/auth/issuer";
 import { createConsoleChannel } from "@y-core/forge/logging";
 import { createController } from "@y-core/forge/router";
 import { mergeSecurityHeaders } from "@y-core/forge/security";
@@ -11,11 +11,10 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 import { devWiring } from "#app/relax";
 
 import { configStore, monitorAccess, resolveCsrfRing, securityHeaders } from "./app/config";
-import { createEmailChangeConfirmGuards, registerMiddleware } from "./app/middleware";
+import { registerMiddleware } from "./app/middleware";
 import type { AppEnv, AppLogChannels } from "./app/types";
 import { createAuthHost } from "./auth/app/auth";
 import type { AuthHost } from "./auth/app/auth";
-import { createEmailChangeConfirmController } from "./controllers/email-change-confirm";
 import { routes } from "./routes";
 import { createDocumentShell } from "./views/shell";
 
@@ -24,7 +23,7 @@ const productionChannels: AppLogChannels = () => [createConsoleChannel()];
 /** Builds the Forge app, the back channel's service and the scheduled purge against the given CSP, widened by whatever `#app/relax` resolves to, logging to `logChannels`. */
 export function createWorker(security: SecurityHeadersOptions, logChannels: AppLogChannels = productionChannels) {
   const wiring = devWiring();
-  const authHost = createAuthHost(wiring, logChannels, routes.emailChangeConfirm.href());
+  const authHost = createAuthHost(wiring, logChannels);
   const health = createHealthChecks<AppEnv>([
     {
       // Resolving the `APP_KEY` ring proves both slots are set, distinct and importable, which every form post needs.
@@ -39,22 +38,8 @@ export function createWorker(security: SecurityHeadersOptions, logChannels: AppL
     shell: createDocumentShell({ stylesheet: assets.path("css/main.css"), script: assets.path("js/main.js") }),
     onError: createErrorPage<AppEnv>({ stylesheetHref: assets.path("css/main.css"), homeHref: routes.health.href() }),
   });
-  registerMiddleware(app, mergeSecurityHeaders(security, wiring.csp), logChannels, [
-    ...authHost.contributions,
-    createEmailChangeConfirmGuards(routes.emailChangeConfirm.href()),
-  ]);
-  const emailChange = createEmailChangeConfirmController(authHost.services);
-  app.map(
-    routes,
-    createController(routes, {
-      actions: {
-        health: serveLiveness,
-        healthDeep: health.handler({ access: monitorAccess }),
-        emailChangeConfirm: emailChange.show,
-        emailChangeConfirmSubmit: emailChange.submit,
-      },
-    }),
-  );
+  registerMiddleware(app, mergeSecurityHeaders(security, wiring.csp), logChannels, authHost.contributions);
+  app.map(routes, createController(routes, { actions: { health: serveLiveness, healthDeep: health.handler({ access: monitorAccess }) } }));
   authHost.register(app);
   wiring.mount?.(app);
   applyAssets(app);
@@ -80,30 +65,5 @@ const workerModule: ExportedHandler<AppEnv> = createWorkerModule(app, worker.pur
 
 export default workerModule;
 
-// It declares no `fetch`, so nothing reaches it over HTTP: only an app's `AUTH` service binding calls its methods.
-/** The back channel's entrypoint, each RPC method delegating to the service with this call's `env` and `waitUntil`. */
-export class AuthBackChannel extends WorkerEntrypoint<AppEnv> {
-  token(input: unknown) {
-    return worker.backChannel.token(input, this.#call());
-  }
-
-  resolve(input: unknown) {
-    return worker.backChannel.resolve(input, this.#call());
-  }
-
-  revoke(input: unknown) {
-    return worker.backChannel.revoke(input, this.#call());
-  }
-
-  deletions(input: unknown) {
-    return worker.backChannel.deletions(input, this.#call());
-  }
-
-  userExists(input: unknown) {
-    return worker.backChannel.userExists(input, this.#call());
-  }
-
-  #call(): AuthBackChannelCall<AppEnv> {
-    return { env: this.env, waitUntil: (work: Promise<unknown>) => this.ctx.waitUntil(work) };
-  }
-}
+/** The RPC entrypoint a relying app's `AUTH` service binding names, built by forge. */
+export const AuthBackChannel = createAuthBackChannelEntrypoint(WorkerEntrypoint<AppEnv>, worker.backChannel);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import FIXTURES from "../../src/app/secrets.fixtures";
+import { fixtures } from "../../src/app/secrets.fixtures";
 import { app } from "./app";
 import { createMinimumEnv } from "./bindings";
 
@@ -17,7 +17,7 @@ describe("GET /api/health/deep", () => {
   const deep = (headers: Record<string, string>) => app.request("/api/health/deep", { headers }, createMinimumEnv());
 
   it("runs the checks for a monitor carrying the health secret", async () => {
-    const response = await deep({ "x-health-secret": FIXTURES.HEALTH_SECRET });
+    const response = await deep({ "x-health-secret": fixtures.HEALTH_SECRET });
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true, checks: { csrf: true } });

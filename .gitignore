@@ -51,7 +51,6 @@ tmp/
 !.claude/skills/warden-review/
 !.claude/skills/handoff/
 !.claude/skills/doc-standard/
-!.claude/skills/push/
 !.claude/skills/release/
 .claude/workflows
 # Personal Claude Code approvals and choices — team policy is the synced .claude/settings.json.

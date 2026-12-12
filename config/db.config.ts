@@ -1,6 +1,6 @@
 import { defineDbConfig, deriveForgeSchemaSpecifier } from "@y-core/forge/tooling/db/host";
 
-export default defineDbConfig({
+export const dbConfig = defineDbConfig({
   // Loaded in this order, so a file with a FOREIGN KEY comes after the file declaring its target.
   schemas: [deriveForgeSchemaSpecifier("auth"), deriveForgeSchemaSpecifier("auth/issuer")],
   seeds: ["config/db/seeds"],

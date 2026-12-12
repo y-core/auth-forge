@@ -18,6 +18,15 @@ export interface AuthChallengesRow {
   expires_at: number;
 }
 
+export interface AuthClientEventsRow {
+  id: number[];
+  client_id: number[];
+  user_id: number[] | null;
+  admin_id: number[] | null;
+  action: string;
+  at: number;
+}
+
 export interface AuthClientGrantsRow {
   user_id: number[];
   client_id: number[];
@@ -165,6 +174,7 @@ export interface AuthUsersRow {
 export interface Tables {
   auth_access_tokens: AuthAccessTokensRow;
   auth_challenges: AuthChallengesRow;
+  auth_client_events: AuthClientEventsRow;
   auth_client_grants: AuthClientGrantsRow;
   auth_client_sessions: AuthClientSessionsRow;
   auth_clients: AuthClientsRow;

@@ -6,7 +6,7 @@ import { captureLogs } from "@y-core/forge/testing";
 
 import { configStore } from "../../src/app/config";
 import { devWiring } from "../../src/app/relax.strict";
-import secrets from "../../src/app/secrets";
+import { secrets } from "../../src/app/secrets";
 import type { AppEnv } from "../../src/app/types";
 import { CONFIG_ENV } from "../env";
 

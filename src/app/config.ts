@@ -28,6 +28,7 @@ const authKey = secret("AUTH_KEY");
 const healthSecret = secret("HEALTH_SECRET");
 const emailApiKey = secret("EMAIL_API_KEY");
 const approvalCode = secret("ADMIN_APPROVAL_CODE");
+const devMailboxToken = secret("DEV_MAILBOX_TOKEN");
 
 export const AppConfigSchema = v.object({
   site: v.object({
@@ -40,13 +41,19 @@ export const AppConfigSchema = v.object({
     ),
     name: v.pipe(v.string(), v.minLength(1)),
   }),
-  security: v.object({ appKey: appKey.schema, authKey: authKey.schema, healthSecret: healthSecret.schema, approvalCode: approvalCode.schema }),
+  security: v.object({
+    appKey: appKey.schema,
+    authKey: authKey.schema,
+    healthSecret: healthSecret.schema,
+    approvalCode: approvalCode.schema,
+    devMailboxToken: devMailboxToken.schema,
+  }),
   mail: createMailChannelsConfigSchema({ apiKey: emailApiKey.schema }),
 });
 
 export const appConfig = {
   site: { url: createEnvRef("SITE_ORIGIN"), indexable: createEnvRef("SITE_INDEXABLE"), name: "Fleet sign-in" },
-  security: { appKey, authKey, healthSecret, approvalCode },
+  security: { appKey, authKey, healthSecret, approvalCode, devMailboxToken },
   mail: { apiKey: emailApiKey, from: createEnvRef("EMAIL_FROM") },
 };
 

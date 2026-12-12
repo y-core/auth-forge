@@ -7,7 +7,7 @@ import { v } from "@y-core/forge/validation";
 const OPENSSL_HEX = "generate one with `openssl rand -hex 32`";
 
 // The `ttl` list is every lifetime a value signed under the root carries; a rotation waits out the longest.
-const secrets = defineSecrets({
+export const secrets = defineSecrets({
   APP_KEY: {
     kind: "root",
     domain: "app",
@@ -20,6 +20,12 @@ const secrets = defineSecrets({
   ADMIN_APPROVAL_CODE: {
     kind: "provided",
     source: `the code an account presents to claim the first administrator role — ${OPENSSL_HEX}`,
+    schema: v.pipe(v.string(), v.minLength(32)),
+    optional: true,
+  },
+  DEV_MAILBOX_TOKEN: {
+    kind: "provided",
+    source: `the bearer token a test sends to read the armed dev build's mailbox — ${OPENSSL_HEX}`,
     schema: v.pipe(v.string(), v.minLength(32)),
     optional: true,
   },
@@ -39,4 +45,3 @@ const secrets = defineSecrets({
 });
 
 export const { secret } = secrets;
-export default secrets;

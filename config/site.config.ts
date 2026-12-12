@@ -9,7 +9,7 @@ import { ASSET_PUBLIC_PREFIX } from "./paths";
 const served = [...[routes, authMap, accountMap, adminMap, issuerMap, issuerAdminMap].flatMap((map) => listRoutePaths(map)), APPROVAL_PATH];
 const publicPages = [authMap.signin.pattern.source, authMap.signup.pattern.source];
 
-export default defineSiteConfig({
+export const siteConfig = defineSiteConfig({
   origin: SITE_ORIGIN,
   pages: publicPages,
   // An auth host has no page a search engine should list, so every crawler is turned away at the root.

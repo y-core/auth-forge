@@ -6,8 +6,9 @@ description: "The auth host's local rulings: session storage, rate limits, the C
 # Auth host rulings
 
 > Owns the choices this Worker makes where forge leaves the choice to the auth host: where session data lives (§1), the rate limit on each guard
-> group (§2), the `form-action` posture (§3), how the first administrator is created (§4), what the notifier and the mail transports may log (§5), the scheduled purge
-> (§6) and the hostname that passkeys bind to (§7). What each flow does is forge's, and this document restates none of it.
+> group (§2), the `form-action` posture (§3), how the first administrator is created (§4), what the notifier and the mail transports may log
+> and who may read a sent message (§5), the scheduled purge (§6) and the hostname that passkeys bind to (§7). What each flow does is forge's,
+> and this document restates none of it.
 >
 > Reader: a fleet admin who runs this Worker, or a developer of a fleet app who integrates with it, and who needs to know what this host chose and
 > why.
@@ -23,12 +24,13 @@ description: "The auth host's local rulings: session storage, rate limits, the C
 - §2 Rate limits for each guard group: which limiter covers which routes, and why an absent one refuses
 - §3 CSP `form-action` adds each client per request: the host keeps `'self'` with no static fleet list, wires `journey` so forge adds the
   client's origin, and an app on `createAuthRelying` signs out globally by default
-- §4 First administrator through the approval code: how the first admin is claimed, why the operator deletes the code after the claim, and why
-  the claim stays closed under `forge cf dev`
-- §5 Logging excludes addresses, codes and secrets: the notifier and the mail transports are held to the same rule as every other log, bar the armed dev build's mail log
-- §6 Hourly purge of expired auth rows: the cadence, where forge lists what the purge removes, and what it leaves
-- §7 Hostname and passkey RP ID: `auth-forge.com` is the production host and RP ID, every build offers passkeys, and the Worker stays
-  unroutable until opened
+- §4 First administrator through the approval code: how the first admin is claimed, why the operator deletes the code after the claim, and
+  when the claim opens under `forge cf dev`
+- §5 Logging excludes addresses, codes and secrets: the notifier and the mail transports are held to the same rule as every other log, bar the
+  armed dev build's mail log, and the armed build's token-gated `/__dev/mail` route is the only other reader of a message's code
+- §6 Hourly purge of expired auth rows: the cadence, the purges it calls, where forge lists what each removes, and what it leaves
+- §7 Hostname and passkey RP ID: `auth-forge.com` is the production host and RP ID, its origin is the issuer's `iss`, every build offers passkeys,
+  and the Worker stays unroutable until opened
 
 ---
 
@@ -75,14 +77,16 @@ period are set in `wrangler.jsonc`'s `ratelimits`, and this document repeats nei
 
 | Binding | Groups | Routes |
 | --- | --- | --- |
-| `AUTH_LIMITER` | `auth` in `createAuthGuards`, inherited by `auth.verify`, `auth.verify.ceremony`, `auth.enroll` and `auth.enroll.ceremony`; the email-change confirmation group in `src/app/middleware.ts` | Sign-in, sign-up, sign-out, verification, enrollment and unlock, under `registerAuth`, and the email-change confirmation in `src/routes.ts` |
-| `FRONT_LIMITER` | `account` in `createAuthGuards`, inherited by `account.passkeyCeremony`; the front channel, in `createAuthIssuerGuards` | The account pages under `registerAccount`, and `/authorize` and the `/signout` pair under `registerAuthIssuer` |
+| `AUTH_LIMITER` | `auth` in `createAuthGuards`, inherited by `auth.verify`, `auth.verify.ceremony`, `auth.enroll` and `auth.enroll.ceremony`; `account.emailChangeConfirm`, keyed in the same `rateLimit` table | Sign-in, sign-up, sign-out, verification, enrollment and unlock, under `registerAuth`, and the email-change confirmation under `registerAccount` |
+| `FRONT_LIMITER` | `account` in `createAuthGuards`, inherited by `account.passkeyCeremony` but not by `account.emailChangeConfirm`; the front channel, in `createAuthIssuerGuards` | The account pages under `registerAccount`, and `/authorize` and the `/signout` pair under `registerAuthIssuer` |
 | `ADMIN_LIMITER` | `admin` in `createAuthGuards`, inherited by `admin.users` and `admin.elevate`; `createAuthIssuerAdminGuards` | User management and elevation under `registerAdmin`, and the clients and grants pages under `registerAuthIssuerAdmin` |
 
 **When the approval prompt is mounted, it shall spend `AUTH_LIMITER`.** The prompt takes a guessable code, as the sign-in forms do.
 
 **The email-change confirmation shall spend `AUTH_LIMITER`.** Its link carries a token a caller could grind, and its approving `POST` sends mail, as
-the sign-in forms do.
+the sign-in forms do. Forge's `account.emailChangeConfirm` group would otherwise inherit `account`'s `FRONT_LIMITER` (`AUTH_MOUNTING.md` §2), so
+`src/auth/app/auth.ts` keys the group to `authLimit`. The confirmation is served under forge's account routes only, so an email-change link that
+names any other path answers `404`, and its holder requests the change again.
 
 **A limit counts per client IP and per route, not per group.** Every policy, for a keyed group and an issuer group alike, carries forge's
 `deriveRouteKeySuffix`, so each route pattern spends a budget of its own. A group with no policy inherits its nearest keyed ancestor's, keyed
@@ -142,9 +146,9 @@ claim again only once no administrator exists, and then anyone who holds it can 
 **The operator shall delete the code again, with `forge cf secret delete ADMIN_APPROVAL_CODE --remote`, once the new administrator has
 claimed the role.**
 
-**Under `forge cf dev`, the claim stays closed even when `.forge/secrets/provided.json` sets `ADMIN_APPROVAL_CODE`.** Wrangler 4.171 binds
-from the env file only a var or a name in `secrets.required`, and forge keeps an optional secret out of that list, so the dev run never
-binds the code and forge answers `/admin/elevate` with `404` to a signed-in user.
+**Under `forge cf dev`, the claim opens only when `.forge/secrets/provided.json` sets `ADMIN_APPROVAL_CODE`.** With no value there, forge
+answers `/admin/elevate` with `404` to a signed-in user. How the dev run binds the value is forge's (the forge cf README, "Running the app
+locally").
 
 ## 5. Logging excludes addresses, codes and secrets
 
@@ -159,6 +163,14 @@ delivers mail, so the transport's `mail.deliver` record is the delivery: it carr
 included. Unarmed, `#app/relax` answers with the strict wiring, and the transport itself writes only the recipient count and the message size.
 The record logs under the prefix `auth`, because `src/auth/app/auth.ts` gives the transport and the notifier one logger.
 
+**The dev mailbox is the only other reader of a message's code, and it is a route, not a log.** In the armed build, `src/app/relax.dev.ts`
+wraps the logging transport in forge's dev mailbox and maps its `GET /__dev/mail` route. A relying app's browser suite then reads a sign-in code
+over HTTP instead of scraping the log. Its bearer token is the `DEV_MAILBOX_TOKEN` secret. The strict wiring maps no route, so a production
+build answers `404`. What the route answers, and the conditions it holds under, are forge's (the forge mail dev README, "The dev mailbox").
+
+**Under `forge cf dev`, the mailbox opens only when `.forge/secrets/provided.json` sets `DEV_MAILBOX_TOKEN`.** The reading suite sends the same
+value. With no value there, the route answers `404` to every request.
+
 **No other code shall log a message's address, code or link.** `src/auth/app/auth.ts` wraps the transport in forge's `createMailAuthNotifier`,
 and strict builds send through `createMailChannelsTransport`, wired in `src/app/relax.strict.ts`. Both log a failure only, never the content.
 The notifier writes `auth.notify.failed` with the message kind and the failure class. The MailChannels transport writes `mail.send.failed` with
@@ -170,13 +182,14 @@ record.
 
 ## 6. Hourly purge of expired auth rows
 
-**The auth host shall run its scheduled handler hourly, calling `purgeAuthEphemera` and `purgeStaleTotpSecrets`.** The cron trigger is set in
-`wrangler.jsonc`. A failure throws, so the run reads as failed (`BOUNDARIES.md` §5c).
+**The auth host shall run its scheduled handler hourly, calling `purgeAuthEphemera`, `purgeStaleTotpSecrets` and `purgeAuthClientEvents`.** The
+cron trigger is set in `wrangler.jsonc`. A failure throws, so the run reads as failed (`BOUNDARIES.md` §5c).
 
 **The purge is housekeeping, so an hourly cadence is enough.** Every read checks a row's expiry against the clock, so an expired row is inert long
 before the purge reclaims its space. Each run deletes a bounded number of rows, and a backlog clears over several runs (`AUTH_FLOWS.md` §7). What
 each run deletes is forge's: the TSDoc of `purgeAuthEphemera` and `purgeStaleTotpSecrets`, both exported from `@y-core/forge/auth`, owns the
-list.
+list. The client-event purge is a call of its own because the issuer's tables sit outside `purgeAuthEphemera`, and how long it keeps a row is
+forge's default (`AUTH_CENTRAL.md` §11).
 
 **The authenticator-app purge shall use an idle period of 90 days.** The value is `TOTP_SECRET_IDLE_MS` in `src/app/config.ts`; which
 secrets it drops is forge's, in the TSDoc of `purgeStaleTotpSecrets`. The purge is allowed only because the authenticator app is mandatory (§7),
@@ -191,6 +204,9 @@ it.
 
 **The production hostname is `auth-forge.com`: the origin is `https://auth-forge.com`, and the passkey RP ID is `auth-forge.com`.**
 `SITE_ORIGIN` in `src/app/config.ts` is that origin.
+
+**The issuer sends that configured origin as `iss`, never the request's.** `registerAuthIssuer` takes it as `publicOrigin` from the validated
+site config, so behind a proxy or a custom route a relying app still sees the issuer it states (`AUTH_CENTRAL.md` §2).
 
 **The strict wiring of `#app/relax` pins the RP ID, so no environment value moves it.** Only the armed development build relaxes it, to the
 hostname of the origin that `forge cf dev` serves, so the devbox origin keeps working. A passkey registered there never reaches production.
