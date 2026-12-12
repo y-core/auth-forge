@@ -1,6 +1,6 @@
 ---
 title: Auth host rulings
-description: "The auth host's local rulings: session storage, rate limits, the CSP form-action posture, the first admin, logging, the scheduled purge and the RP ID."
+description: "The auth host's local rulings: session storage, rate limits, the CSP form-action posture, the first admin, logging, the scheduled purge, the RP ID, and the security checklist."
 ---
 
 # Auth host rulings
@@ -8,10 +8,10 @@ description: "The auth host's local rulings: session storage, rate limits, the C
 > Owns the choices this Worker makes where forge leaves the choice to the auth host: where session data lives (§1), the rate limit on each guard
 > group (§2), the `form-action` posture (§3), how the first administrator is created (§4), what the notifier and the mail transports may log
 > and who may read a sent message (§5), the scheduled purge (§6) and the hostname that passkeys bind to (§7). What each flow does is forge's,
-> and this document restates none of it.
+> and this document restates none of it: §8 maps each threat to this host to its evidence, and cites each forge control rather than restating it.
 >
 > Reader: a fleet admin who runs this Worker, or a developer of a fleet app who integrates with it, and who needs to know what this host chose and
-> why.
+> why; or a reviewer who checks that each threat to this host has a control and the evidence that it holds.
 >
 > Defers to: `AUTH_CENTRAL.md` for central mode; `AUTH_MOUNTING.md` §1, §2 and §9 for the mount and its guard groups; `AUTH_FLOWS.md` §7 and §8
 > for sessions and limits; `BOUNDARIES.md` §4a and §5 for logging and the fail-closed posture; `AGENT_GUIDE.md` §8a for the normative words.
@@ -31,6 +31,7 @@ description: "The auth host's local rulings: session storage, rate limits, the C
 - §6 Hourly purge of expired auth rows: the cadence, the purges it calls, where forge lists what each removes, and what it leaves
 - §7 Hostname and passkey RP ID: `auth-forge.com` is the production host and RP ID, its origin is the issuer's `iss`, every build offers passkeys,
   and the Worker stays unroutable until opened
+- §8 Security checklist of threats and evidence: each threat to this host, the control that answers it, and the test or ruling that proves it
 
 ---
 
@@ -223,3 +224,28 @@ hostname of the origin that `forge cf dev` serves, so the devbox origin keeps wo
 
 Both settled paths name the account factors page, `paths.account.factors()`, which every build serves (`AUTH_MOUNTING.md` §1).
 `defineAccountRoutes` defines no account root.
+
+## 8. Security checklist of threats and evidence
+
+**Each threat to this host has one row, which cites the ruling that owns its control and the evidence that the control holds.** The evidence is a
+test case or a numbered ruling. A case is named, and "Forge" marks one in forge's checkout, as [`GUARD_COVERAGE.md`][gc-1] §1 sets out. A forge
+case names its file by its full path in that checkout, and a case outside any `describe` is named by its file and title alone. Which case covers
+each guard on each route is [`GUARD_COVERAGE.md`][gc]'s, so this table names threats, not guards.
+
+| Threat | Control | Evidence |
+| --- | --- | --- |
+| Open redirect | Forge `AUTH_CENTRAL.md` §2 for the `redirect_uri` and the post-logout URI; forge `AUTH_FLOWS.md` §2c for the same-origin `?next=` return-to | Forge: `/src/forge/src/auth/issuer/front/authorize.test.ts` › `/authorize — refusals before the redirect_uri is trusted render here and redirect nowhere` › `refuses %s without redirecting to it or echoing it`. `tests/seam/auth.test.ts` › `auth host security headers` › `refuses GET /signout naming a post-logout URI the client has not registered with 400, keeping form-action 'self'`. Forge: `/src/forge/src/auth/web/options.test.ts` › `authReturnPath` › `refuses an off-origin return-to and lands on the settled page instead` |
+| Code interception or replay | Forge `AUTH_CENTRAL.md` §2 | Forge: `/src/forge/src/auth/issuer/front/authorize.test.ts` › `/authorize — refusals before the redirect_uri is trusted render here and redirect nowhere` › `refuses %s as malformed`, whose table holds the plain method. Forge: `/src/forge/src/auth/issuer/binding/endpoints.test.ts` › `token` › `refuses %s with invalid_grant and burns the code`, whose table holds a wrong verifier. Forge: `/src/forge/tests/workerd/auth-issuer-stores.workerd.ts` › `codes` › `a code redeemed twice answers its grant the first time and nothing the second` |
+| Client-secret leakage | Forge `AUTH_CENTRAL.md` §3 | `tests/seam/worker.test.ts` › `AuthBackChannel` › `declares no fetch, so nothing reaches it over HTTP`. Forge: `/src/forge/src/auth/clients/secret.test.ts` › `hashClientSecret` › `is the 32-byte SHA-256 the clients table stores`. Forge: `/src/forge/tests/workerd/auth-back-channel.workerd.ts` › `client authentication` › `refuses a wrong secret with invalid_client and admits the previous one after a rotation` |
+| `/signout` CSRF | Forge `AUTH_MOUNTING.md` §1 (the `csrf` policy covers the whole mount, and a CSRF-refused sign-out lands on its confirm page); the guards on `/signout` are mapped in [`GUARD_COVERAGE.md`][gc-5] §5 | Forge: `/src/forge/src/auth/issuer/front/signout.test.ts` › `/signout — the confirm page` › `posts back to the sign-out path with a token, carrying the app's query`. `tests/seam/auth.test.ts` › `the issuer front channel's guards` › `refuses a POST /signout carrying no CSRF token with 403, keeping the session`, and `refuses a POST /signout %s carrying a valid CSRF token with 403, keeping the session` |
+| Clickjacking | Forge `AUTH_CENTRAL.md` §2a | `tests/seam/auth.test.ts` › `auth host security headers` › `serves GET /auth/signin with the exact CSP, frame denial and no-store`, and `answers a signed-in GET /authorize with a code redirect carrying the exact CSP, frame denial and no-store` |
+| Account enumeration | Forge `AUTH_FLOWS.md` §2b | Forge: `/src/forge/src/auth/flows/signin.test.ts` › `createSigninFlow — anti-enumeration on request` › `answers a registered address and an unknown one with the identical value`. Forge: `/src/forge/src/auth/flows/signin.test.ts` › `createSigninFlow — anti-enumeration on complete` › `answers a throttled known address exactly as it answers an unknown one`. Forge: `/src/forge/src/auth/flows/decoy.test.ts` › `the decoy against the SQL store` › `issues the SQL a real challenge issues, statement for statement` |
+| OTP-email DoS | `AUTH_LIMITER` on each sign-in route (§2); a Turnstile token on every form that mails a code, forge `AUTH_MOUNTING.md` §8; the account's issue cooldown, forge `AUTH_FLOWS.md` §1; forge `AUTH_FLOWS.md` §8 | `tests/seam/auth.test.ts` › `auth host rate limits` › `answers the 11th sign-in POST from one client with 429, while /authorize from that client is still served`. `tests/seam/auth.test.ts` › `Turnstile on the sign-in form` › `refuses a POST with a valid CSRF token and origin but no Turnstile token with 422, never asking siteverify and mailing nothing`. Forge: `/src/forge/src/auth/factors/email-otp.test.ts` › `createEmailOtpFactor — issuing` › `spaces issues by the cooldown and lets the next one through the moment it lapses`, and `sends one mail between parallel requests for one identity, not one each` |
+| Cross-app confusion | Forge `AUTH_CENTRAL.md` §2, §4 | Forge: `/src/forge/src/auth/issuer/binding/endpoints.test.ts` › `token` › `refuses a code issued to another client, spending it`. Forge: `/src/forge/tests/workerd/auth-central.workerd.ts` › `a session one app holds never resolves at another app, though the user holds a grant for both` |
+| Grant or cache lag | Forge `AUTH_CENTRAL.md` §6 | The ruling, `AUTH_CENTRAL.md` §6. Forge: `/src/forge/src/auth/relying/services.test.ts` › `createAuthRelyingServices — construction` › `accepts a cacheMs of 30 000 and refuses one above it`. Forge: `/src/forge/tests/workerd/auth-central.workerd.ts` › `a revoked grant refuses the app's very next request` |
+| Deletion-feed cron gap | Forge `AUTH_CENTRAL.md` §7; this host's hourly purge, §6 | Forge: `/src/forge/tests/workerd/auth-central.workerd.ts` › `a cursor below a purged tombstone fails the pull at gap, and resumes at oldest - 1 once the app has reconciled`. Forge: `/src/forge/tests/workerd/auth-ephemera.workerd.ts` › `the tombstone sweep` › `keeps the newest when every tombstone is past 90 days, so the next deletion's seq is above every seq issued` |
+| Admin takeover | The first-administrator claim opens only while no administrator exists and the approval code is set, and the operator deletes the code after the claim (§4) | `tests/workerd/auth.workerd.ts` › `the first administrator, through the approval code` › `refuses a second claim with 409 once an administrator exists`, and `refuses a second user's wrong approval code`. `tests/seam/auth.test.ts` › `administrator approval with no code configured` › `answers a signed-in, enrolled and stepped-up GET /admin/elevate with 404 when the code is %s`. `tests/unit/config.test.ts` › `configStore — ADMIN_APPROVAL_CODE is optional, and a set one is at least 32 characters` › `refuses a 31-character code, naming the binding and the failed length check but never the value` |
+
+[gc]: ./GUARD_COVERAGE.md
+[gc-1]: ./GUARD_COVERAGE.md#1-rows-cases-and-suites-in-this-map
+[gc-5]: ./GUARD_COVERAGE.md#5-issuer-front-channel
