@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+
 import { expect, test } from "@playwright/test";
 import { serveWorker } from "@y-core/forge/testing/harness";
 import type { ServedWorker } from "@y-core/forge/testing/harness";
@@ -11,6 +14,10 @@ const ELEVATE = "/admin/elevate";
 
 const ADA_EMAIL = "ada@example.com";
 const BOB_EMAIL = "bob@example.com";
+
+// The relying fixture's config `name`, and the public origin it is reached on, which its `redirect_uri` is built from.
+const RELYING = "auth-forge-relying-fixture";
+const RELYING_ORIGIN = "https://relying.example";
 
 // A 64-hex code of the configured code's shape that is not the configured code.
 const WRONG_APPROVAL_CODE = "0".repeat(64);
@@ -31,10 +38,15 @@ test.beforeAll(async () => {
   served = await serveWorker({
     config: "./wrangler.jsonc",
     entry: "./tests/workerd/entry.ts",
+    // A relying app's `issuer` is an https origin, and auth-forge's is its served origin.
+    protocol: "https",
     secrets: { TURNSTILE_SECRET_KEY: "workerd-turnstile-secret" },
+    with: [{ config: "./tests/fixtures/relying/wrangler.jsonc", secretsModule: "secrets.ts" }],
   });
   origin = served.origin;
   hostname = new URL(origin).hostname;
+  await served.setVars({ [RELYING]: { AUTH_ISSUER: origin } });
+  // The reload poisons every binding read before it, so the env is read after it.
   const worker = served.harness.getWorker();
   await worker.applyD1Migrations("DB");
   db = ((await worker.getEnv()) as { DB: D1Database }).DB;
@@ -49,6 +61,11 @@ test.afterAll(async () => {
   await served.harness.close();
 });
 
+async function dispatch(url: string, init: RequestInit = {}, worker?: string): Promise<Response> {
+  // Through the harness, which trusts the certificate the Worker is served on, where node's `fetch` refuses it.
+  return (await served.harness.getWorker(worker).fetch(url, { ...init, redirect: "manual" } as never)) as unknown as Response;
+}
+
 let lastIp = 0;
 
 function allocateIp(): string {
@@ -60,9 +77,8 @@ function allocateIp(): string {
 function openClient(ip: string, cookie = "") {
   let held = cookie;
   async function send(path: string, init: { method?: string; body?: URLSearchParams } = {}): Promise<Response> {
-    const res = await fetch(`${origin}${path}`, {
+    const res = await dispatch(`${origin}${path}`, {
       method: init.method ?? "GET",
-      redirect: "manual",
       headers: {
         "cf-connecting-ip": ip,
         origin,
@@ -102,7 +118,7 @@ function solvedToken(action: string): string {
 }
 
 async function drainOutbox(): Promise<{ to: string; text: string }[]> {
-  return (await fetch(`${origin}/__test/outbox`)).json() as Promise<{ to: string; text: string }[]>;
+  return (await dispatch(`${origin}/__test/outbox`)).json() as Promise<{ to: string; text: string }[]>;
 }
 
 async function readMailedCode(email: string): Promise<string> {
@@ -235,6 +251,92 @@ test.describe("the first administrator, through the approval code", () => {
     expect(await listAccounts()).toEqual([
       { email: ADA_EMAIL, is_admin: 1 },
       { email: BOB_EMAIL, is_admin: 0 },
+    ]);
+  });
+});
+
+function innerOf(element: string): string {
+  return element.slice(element.indexOf(">") + 1, element.lastIndexOf("<"));
+}
+
+function atRelying(path: string): Promise<Response> {
+  return dispatch(`${RELYING_ORIGIN}${path}`, { headers: { "cf-connecting-ip": "198.51.100.1" } }, RELYING);
+}
+
+test.describe("a relying app's sign-in, served with auth-forge", () => {
+  test("sends an anonymous visitor through the fixture's sign-in to /authorize, which refuses its unregistered client with 400 and redirects nowhere", async () => {
+    const { AUTH_CLIENT_ID } = await served.harness.getWorker<{ AUTH_CLIENT_ID: string }>(RELYING).getEnv();
+
+    const privatePage = await atRelying("/private");
+    const toSignin = expectRedirect(privatePage, 302);
+    const toAuthorize = new URL(expectRedirect(await atRelying(toSignin), 302));
+    const again = new URL(expectRedirect(await atRelying(toSignin), 302));
+    const authorizePath = `${toAuthorize.pathname}${toAuthorize.search}`;
+    const anonymous = await openClient(allocateIp()).send(authorizePath);
+    const ada = await settle(ADA_EMAIL, allocateIp());
+    const refused = await ada.send(authorizePath);
+    const refusedHtml = await refused.text();
+
+    expect(toSignin).toBe("/auth/signin?next=%2Fprivate");
+    expect(`${toAuthorize.origin}${toAuthorize.pathname}`).toBe(`${origin}/authorize`);
+    expect([...toAuthorize.searchParams.keys()].toSorted()).toEqual([
+      "client_id",
+      "code_challenge",
+      "code_challenge_method",
+      "redirect_uri",
+      "state",
+    ]);
+    expect(toAuthorize.searchParams.get("client_id")).toBe(AUTH_CLIENT_ID);
+    expect(toAuthorize.searchParams.get("redirect_uri")).toBe(`${RELYING_ORIGIN}/auth/callback`);
+    expect(toAuthorize.searchParams.get("code_challenge_method")).toBe("S256");
+    // RFC 7636 §4.2: an S256 challenge is the unpadded base64url of a SHA-256 digest, 43 characters.
+    expect(toAuthorize.searchParams.get("code_challenge")).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(toAuthorize.searchParams.get("state")).toMatch(/^[A-Za-z0-9_-]+$/);
+    expect(again.searchParams.get("code_challenge")).not.toBe(toAuthorize.searchParams.get("code_challenge"));
+    expect(again.searchParams.get("state")).not.toBe(toAuthorize.searchParams.get("state"));
+    expect(expectRedirect(anonymous, 302)).toBe(`/auth/signin?${new URLSearchParams({ next: authorizePath }).toString()}`);
+    expect(refused.status).toBe(400);
+    expect(refused.headers.get("location")).toBeNull();
+    const cards = findElements(refusedHtml, "div", 'data-ref="issuer-refused"');
+    expect(cards).toHaveLength(1);
+    expect(findElements(cards[0] ?? "", "h1")).toEqual(['<h1 class="text-xl">This app cannot sign you in here</h1>']);
+    expect(findElements(cards[0] ?? "", "div", 'data-slot="card-description"').map(innerOf)).toEqual([
+      "The app that sent you here is not registered with this sign-in service.",
+    ]);
+  });
+
+  test("reaches auth-forge's back channel through the fixture's AUTH binding, which refuses the unregistered client with invalid_client", async () => {
+    const relying = served.harness.getWorker<{ DB: D1Database }>(RELYING);
+    const schema = readFileSync(createRequire(import.meta.url).resolve("@y-core/forge/auth/relying/schema.sql"), "utf-8");
+    await relying.getEnv().then(({ DB }) => DB.prepare(schema.replace(/^--.*$/gm, "")).run());
+    served.harness.clearLogs();
+
+    const pulled = await relying.scheduled({ cron: "0 * * * *", scheduledTime: new Date() });
+
+    // Each record's timestamp is per-run, so it is dropped and the rest asserted whole.
+    const records = served.harness.getLogs().map(({ message }) => {
+      const { timestamp: _timestamp, ...record } = JSON.parse(String(message)) as Record<string, unknown>;
+      return record;
+    });
+
+    expect(pulled.outcome).toBe("exception");
+    expect(records).toEqual([
+      {
+        operation: "deletions",
+        reason: "refused",
+        error: "invalid_client",
+        level: "error",
+        prefix: "auth/relying",
+        message: "auth relying back channel failure",
+      },
+      {
+        operation: "syncAuthDeletions",
+        failedAt: "feed",
+        cursor: 0,
+        level: "error",
+        prefix: "auth/relying",
+        message: "auth relying deletion sync failed",
+      },
     ]);
   });
 });

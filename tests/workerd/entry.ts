@@ -1,6 +1,9 @@
 import type { AppEnv } from "../../src/app/types";
 import { app } from "../../src/worker";
 
+// A relying app served beside this entry binds auth-forge's back channel by this entrypoint name.
+export { AuthBackChannel } from "../../src/worker";
+
 const SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 const MAILCHANNELS_URL = "https://api.mailchannels.net/tx/v1/send";
 

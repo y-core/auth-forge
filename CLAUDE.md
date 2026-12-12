@@ -78,7 +78,8 @@ the composition root, the entry split, and anything about this application's sha
 | a fleet-brand page override | `src/brand/views/`, handed to forge through `views` — pure, no fetching | `APP_ARCHITECTURE.md` §2d |
 | a policy value, configured scalar or binding | `src/app/config.ts` read through the validated accessor, and `wrangler.jsonc` | `APP_ARCHITECTURE.md` §3a |
 | a protocol or flow change | upstream in `/src/forge/src/auth`, never a local workaround | `FORGE_CONSUMPTION.md` §3a |
-| a change to what a relying app does | `examples/relying`, the reference consumer, wired with forge's public exports only | `FORGE_CONSUMPTION.md` §2a |
+| a change to what a relying app does | starter, at `/src/starter`, the reference consumer: filed in starter's own ledger and done in a starter session, never here | `AGENT_WORKFLOW.md` §5 |
+| what auth-forge's specs need from a relying app | `tests/fixtures/relying/`, a test fixture wired with forge's public exports only | `FORGE_CONSUMPTION.md` §2a |
 | a test | `tests/unit/`, `tests/seam/`, `tests/workerd/` or `tests/browser/`, by what the test needs | `TESTING.md` §2a |
 | a local ruling or accepted risk | `docs/`, in a numbered section | `AGENT_GUIDE.md` §6d |
 
