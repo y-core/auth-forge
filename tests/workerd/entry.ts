@@ -1,5 +1,5 @@
 import type { AppEnv } from "../../src/app/types";
-import { app } from "../../src/worker";
+import worker from "../../src/worker";
 
 // A relying app served beside this entry binds auth-forge's back channel by this entrypoint name.
 export { AuthBackChannel } from "../../src/worker";
@@ -33,10 +33,12 @@ globalThis.fetch = async (input, init) => {
   throw new Error(`unexpected request to ${request.url}`);
 };
 
+// The production module's `fetch` and `scheduled`, so a spec drives auth-forge's own request entry and its cron.
 export default {
   fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
     if (request.method === "GET" && pathname === "/__test/outbox") return Response.json(outbox.splice(0));
-    return app.fetch(request, env, ctx);
+    return worker.fetch(request, env, ctx);
   },
+  scheduled: (controller, env) => worker.scheduled(controller, env),
 } satisfies ExportedHandler<AppEnv>;

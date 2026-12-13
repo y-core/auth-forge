@@ -48,9 +48,6 @@ export function createWorker(security: SecurityHeadersOptions, logChannels: AppL
 
 const worker = createWorker(securityHeaders);
 
-/** The production app, exported by name so tests can reach `app.request` without the module wrapper. */
-export const app = worker.app;
-
 /** Wraps an app and the auth purge as the module a Wrangler entry point exports, the purge running on each cron trigger. */
 export function createWorkerModule(forge: Forge<AppEnv>, purge: AuthHost["purge"]) {
   return {
@@ -61,7 +58,7 @@ export function createWorkerModule(forge: Forge<AppEnv>, purge: AuthHost["purge"
   };
 }
 
-const workerModule: ExportedHandler<AppEnv> = createWorkerModule(app, worker.purge);
+const workerModule = createWorkerModule(worker.app, worker.purge) satisfies ExportedHandler<AppEnv>;
 
 export default workerModule;
 

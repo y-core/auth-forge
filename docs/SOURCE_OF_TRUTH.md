@@ -46,7 +46,8 @@ description: "The register of which file owns each fact about this Worker, so pr
 | The site's origin, its served pages, its robots rules and its zone allow-list | `config/site.config.ts` |
 | The asset build's stylesheet, client bundle, sprite and its pinned glyphs, the `robots.txt` and `sitemap.xml` it writes, and public paths | `config/assets.config.ts`, `config/paths.ts` |
 | Whether a schema change recomposes the first migration or composes the next one, and when that ends | `docs/DATABASE.md` |
-| The session storage, which rate-limit binding covers each guard group and why, the CSP `form-action` posture, first administrator, logging, purge, hostname and RP ID this host chose | `docs/AUTH_HOST.md` |
+| The session storage, which rate-limit binding covers each guard group and why, the CSP `form-action` posture, first administrator, logging, the dev mailbox, purge, hostname and RP ID this host chose | `docs/AUTH_HOST.md` |
+| What a fleet app binds and names in each environment to sign in through this host, where it registers, and how it runs beside this host | `docs/INTEGRATION.md` |
 
 ---
 

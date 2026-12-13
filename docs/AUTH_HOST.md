@@ -1,6 +1,6 @@
 ---
 title: Auth host rulings
-description: "The auth host's local rulings: session storage, rate limits, the CSP form-action posture, the first admin, logging, the scheduled purge, the RP ID, and the security checklist."
+description: "The local rulings: session storage, rate limits, the CSP form-action posture, the first admin, logging, the scheduled purge, the RP ID, the security checklist and the browser set's ports."
 ---
 
 # Auth host rulings
@@ -9,9 +9,11 @@ description: "The auth host's local rulings: session storage, rate limits, the C
 > group (§2), the `form-action` posture (§3), how the first administrator is created (§4), what the notifier and the mail transports may log
 > and who may read a sent message (§5), the scheduled purge (§6) and the hostname that passkeys bind to (§7). What each flow does is forge's,
 > and this document restates none of it: §8 maps each threat to this host to its evidence, and cites each forge control rather than restating it.
+> §9 records where the browser set departs from the canon's port slots.
 >
 > Reader: a fleet admin who runs this Worker, or a developer of a fleet app who integrates with it, and who needs to know what this host chose and
-> why; or a reviewer who checks that each threat to this host has a control and the evidence that it holds.
+> why; or a reviewer who checks that each threat to this host has a control and the evidence that it holds; or a developer who runs or changes
+> the browser set and needs to know why its ports are fixed.
 >
 > Defers to: `AUTH_CENTRAL.md` for central mode; `AUTH_MOUNTING.md` §1, §2 and §9 for the mount and its guard groups; `AUTH_FLOWS.md` §7 and §8
 > for sessions and limits; `BOUNDARIES.md` §4a and §5 for logging and the fail-closed posture; `AGENT_GUIDE.md` §8a for the normative words.
@@ -32,6 +34,7 @@ description: "The auth host's local rulings: session storage, rate limits, the C
 - §7 Hostname and passkey RP ID: `auth-forge.com` is the production host and RP ID, its origin is the issuer's `iss`, every build offers passkeys,
   and the Worker stays unroutable until opened
 - §8 Security checklist of threats and evidence: each threat to this host, the control that answers it, and the test or ruling that proves it
+- §9 Browser set on fixed ports: why the browser set serves each Worker at a fixed port outside the slots of `TESTING.md` §6d
 
 ---
 
@@ -147,9 +150,10 @@ claim again only once no administrator exists, and then anyone who holds it can 
 **The operator shall delete the code again, with `forge cf secret delete ADMIN_APPROVAL_CODE --remote`, once the new administrator has
 claimed the role.**
 
-**Under `forge cf dev`, the claim opens only when `.forge/secrets/provided.json` sets `ADMIN_APPROVAL_CODE`.** With no value there, forge
-answers `/admin/elevate` with `404` to a signed-in user. How the dev run binds the value is forge's (the forge cf README, "Running the app
-locally").
+**Under `forge cf dev` without `--tests`, the claim opens only when `.forge/secrets/provided.json` sets `ADMIN_APPROVAL_CODE`.** With no
+value there, forge answers `/admin/elevate` with `404` to a signed-in user. How the dev run binds the value is forge's (the forge cf README,
+"Running the app locally"). **Under `forge cf dev --tests`, the committed fixture in `src/app/secrets.fixtures.ts` sets it, so the claim is
+open** (the forge cf README, "Serving the committed fixtures").
 
 ## 5. Logging excludes addresses, codes and secrets
 
@@ -169,8 +173,9 @@ wraps the logging transport in forge's dev mailbox and maps its `GET /__dev/mail
 over HTTP instead of scraping the log. Its bearer token is the `DEV_MAILBOX_TOKEN` secret. The strict wiring maps no route, so a production
 build answers `404`. What the route answers, and the conditions it holds under, are forge's (the forge mail dev README, "The dev mailbox").
 
-**Under `forge cf dev`, the mailbox opens only when `.forge/secrets/provided.json` sets `DEV_MAILBOX_TOKEN`.** The reading suite sends the same
-value. With no value there, the route answers `404` to every request.
+**Under `forge cf dev` without `--tests`, the mailbox opens only when `.forge/secrets/provided.json` sets `DEV_MAILBOX_TOKEN`.** With no
+value there, the route answers `404` to every request. **Under `forge cf dev --tests`, the committed fixture in `src/app/secrets.fixtures.ts`
+sets it, so the mailbox is open**, and the browser set reads it with that value (the forge cf README, "Serving the committed fixtures").
 
 **No other code shall log a message's address, code or link.** `src/auth/app/auth.ts` wraps the transport in forge's `createMailAuthNotifier`,
 and strict builds send through `createMailChannelsTransport`, wired in `src/app/relax.strict.ts`. Both log a failure only, never the content.
@@ -245,6 +250,19 @@ each guard on each route is [`GUARD_COVERAGE.md`][gc]'s, so this table names thr
 | Grant or cache lag | Forge `AUTH_CENTRAL.md` §6 | The ruling, `AUTH_CENTRAL.md` §6. Forge: `/src/forge/src/auth/relying/services.test.ts` › `createAuthRelyingServices — construction` › `accepts a cacheMs of 30 000 and refuses one above it`. Forge: `/src/forge/tests/workerd/auth-central.workerd.ts` › `a revoked grant refuses the app's very next request` |
 | Deletion-feed cron gap | Forge `AUTH_CENTRAL.md` §7; this host's hourly purge, §6 | Forge: `/src/forge/tests/workerd/auth-central.workerd.ts` › `a cursor below a purged tombstone fails the pull at gap, and resumes at oldest - 1 once the app has reconciled`. Forge: `/src/forge/tests/workerd/auth-ephemera.workerd.ts` › `the tombstone sweep` › `keeps the newest when every tombstone is past 90 days, so the next deletion's seq is above every seq issued` |
 | Admin takeover | The first-administrator claim opens only while no administrator exists and the approval code is set, and the operator deletes the code after the claim (§4) | `tests/workerd/auth.workerd.ts` › `the first administrator, through the approval code` › `refuses a second claim with 409 once an administrator exists`, and `refuses a second user's wrong approval code`. `tests/seam/auth.test.ts` › `administrator approval with no code configured` › `answers a signed-in, enrolled and stepped-up GET /admin/elevate with 404 when the code is %s`. `tests/unit/config.test.ts` › `configStore — ADMIN_APPROVAL_CODE is optional, and a set one is at least 32 characters` › `refuses a 31-character code, naming the binding and the failed length check but never the value` |
+
+## 9. Browser set on fixed ports
+
+**The browser set shall serve each Worker at a fixed port outside the canon's port slots.** `tests/browser/hosts.ts` owns both origins,
+each on a `*.localhost` host of its own, as `TESTING.md` §6d sanctions for a run of several Workers. The fixed ports depart from that section
+twice: its slots give the browser set 8788, and `apps-testing-ephemeral-port` gives a server the run starts an ephemeral port.
+
+**Each half of the departure follows from a constraint the canon's ports cannot meet:**
+
+| Choice | Constraint |
+| --- | --- |
+| A port fixed before the run | `enableLocalOrigins` takes each origin with an explicit port. The relying fixture's committed `env.test` names auth-forge's origin, port included, as its `AUTH_ISSUER`, so a port the OS picks at start cannot match it. `tests/browser/origin.browser.ts` › `the relying fixture on its local origin sends a sign-in to auth-forge's origin as the seeded client, so it serves its env.test vars` fails the run when the two disagree. |
+| A port outside the slots | `.forge/settings.json` is each developer's own and may serve the dev profile on a slot, and `forge cf dev` refuses to start the dev and tests profiles on one port. `playwright.config.ts` therefore passes each Worker its own `--port`. |
 
 [gc]: ./GUARD_COVERAGE.md
 [gc-1]: ./GUARD_COVERAGE.md#1-rows-cases-and-suites-in-this-map

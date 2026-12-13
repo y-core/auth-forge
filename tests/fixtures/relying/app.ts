@@ -2,10 +2,12 @@ import { applyMiddlewareChain, Forge } from "@y-core/forge/app";
 import type { MiddlewareContribution } from "@y-core/forge/app";
 import { authGrantCtx, createAuthRelying, defineAuthRelyingRoutes } from "@y-core/forge/auth/relying";
 import type { AuthBackChannelBinding, AuthRelyingKit } from "@y-core/forge/auth/relying";
-import { authCtx } from "@y-core/forge/auth/web";
+import { AuthSignout, authCtx } from "@y-core/forge/auth/web";
 import { createConfig } from "@y-core/forge/config";
 import { importKeyRing } from "@y-core/forge/crypto/keyring";
 import type { KeyRingResolver } from "@y-core/forge/crypto/keyring";
+import { issueCsrfToken } from "@y-core/forge/form";
+import { renderPage } from "@y-core/forge/render/jsx";
 import { get, route } from "@y-core/forge/router";
 import type { RateLimit } from "@y-core/forge/security";
 import { createAnonymousSession } from "@y-core/forge/session";
@@ -41,8 +43,8 @@ const appRing: KeyRingResolver<RelyingEnv> = (env) => importKeyRing(config.get(e
 
 const authRoutes = defineAuthRelyingRoutes("/auth");
 
-/** The fixture's own pages: a public landing, which a sign-out returns to, and one page that owes sign-in. */
-export const pages = route("/", { home: get("/"), private: get("/private") });
+/** The fixture's own pages: a public landing, which a sign-out returns to, one page that owes sign-in, and the sign-out form behind it. */
+export const pages = route("/", { home: get("/"), private: get("/private"), account: get("/account") });
 
 function createRelyingKit(env: RelyingEnv): AuthRelyingKit<RelyingEnv> {
   return createAuthRelying<RelyingEnv>({
@@ -66,7 +68,7 @@ export function syncRelyingDeletions(env: RelyingEnv) {
   return createRelyingKit(env).scheduled(env);
 }
 
-/** A minimal relying app on `createAuthRelying`: the sign-in routes under `/auth`, `/` for anyone, and `/private` for a user auth-forge granted. */
+/** A minimal relying app on `createAuthRelying`: the sign-in routes under `/auth`, `/` for anyone, and `/private` and `/account` for a user auth-forge granted. */
 export function createRelyingApp(env: RelyingEnv): Forge<RelyingEnv> {
   const relying = createRelyingKit(env);
   const app = new Forge<RelyingEnv>();
@@ -85,6 +87,13 @@ export function createRelyingApp(env: RelyingEnv): Forge<RelyingEnv> {
   app.map(pages.private, {
     middleware: [relying.requireSignedIn()],
     handler: (context) => Response.json({ userId: authCtx.get(context).userId, role: authGrantCtx.get(context).role }),
+  });
+  app.map(pages.account, {
+    middleware: [relying.requireSignedIn()],
+    handler: async (context) => {
+      const signout = authRoutes.signout.href();
+      return renderPage(AuthSignout({ action: signout, csrfToken: await issueCsrfToken(context, signout), label: "Sign out everywhere" }));
+    },
   });
   return app;
 }

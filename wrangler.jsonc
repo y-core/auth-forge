@@ -47,9 +47,14 @@
       "HEALTH_SECRET",
     ],
   },
-  // Inherited by `env.dev`: `assets` is the one inheritable block here. forge's `applyAssets` serves the
+  // Inherited by `env.dev` and `env.test`: `assets` is the one inheritable block here. forge's `applyAssets` serves the
   // built stylesheet and sprite through `ASSETS`, so without it every page renders unstyled.
-  "assets": { "binding": "ASSETS", "directory": "./public", "run_worker_first": ["/*", "!/robots.txt", "!/sitemap.xml"], "not_found_handling": "none" },
+  "assets": {
+    "binding": "ASSETS",
+    "directory": "./public",
+    "run_worker_first": ["/*", "!/robots.txt", "!/sitemap.xml"],
+    "not_found_handling": "none",
+  },
   "d1_databases": [
     {
       "binding": "DB",
@@ -71,20 +76,15 @@
   // `forge db backup` writes its dumps here, and refuses to run without a `BACKUPS` binding: the dumps
   // stay apart from any other data.
   "r2_buckets": [{ "binding": "BACKUPS", "bucket_name": "auth-forge-backups" }],
-  // Every binding, var and secret is non-inheritable, so `dev` restates them under the same names that
-  // `forge cf sync` resolves.
+  // Every binding, var and secret is non-inheritable, so `dev` and `test` each restate them under the same names
+  // that `forge cf sync` resolves.
   "env": {
     "dev": {
       "name": "auth-forge-dev",
       "workers_dev": false,
       "preview_urls": false,
       "routes": [],
-      "vars": {
-        "APP_KEY_ACTIVE": "A",
-        "AUTH_KEY_ACTIVE": "A",
-        "EMAIL_FROM": "hello@yourdomain.com",
-        "D1_DATABASE_ID": "db_local",
-      },
+      "vars": { "APP_KEY_ACTIVE": "A", "AUTH_KEY_ACTIVE": "A", "EMAIL_FROM": "hello@yourdomain.com", "D1_DATABASE_ID": "db_local" },
       "secrets": {
         "required": [
           "APP_KEY_A",
@@ -112,6 +112,44 @@
         { "name": "AUTH_LIMITER", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } },
         { "name": "FRONT_LIMITER", "namespace_id": "1002", "simple": { "limit": 60, "period": 60 } },
         { "name": "ADMIN_LIMITER", "namespace_id": "1003", "simple": { "limit": 30, "period": 60 } },
+      ],
+      "r2_buckets": [{ "binding": "BACKUPS", "bucket_name": "auth-forge-backups" }],
+    },
+    // Served by `forge cf dev --tests` with `src/app/secrets.fixtures.ts`, as `auth-forge-test`.
+    "test": {
+      "workers_dev": false,
+      "preview_urls": false,
+      "routes": [],
+      "vars": { "APP_KEY_ACTIVE": "A", "AUTH_KEY_ACTIVE": "A", "EMAIL_FROM": "hello@yourdomain.com", "D1_DATABASE_ID": "db_local" },
+      "secrets": {
+        "required": [
+          "APP_KEY_A",
+          "APP_KEY_B",
+          "AUTH_KEY_A",
+          "AUTH_KEY_B",
+          "EMAIL_API_KEY",
+          "TURNSTILE_SECRET_KEY",
+          "TURNSTILE_SITE_KEY",
+          "HEALTH_SECRET",
+          "ADMIN_APPROVAL_CODE",
+          "DEV_MAILBOX_TOKEN",
+        ],
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "auth-forge",
+          "database_id": "db_local",
+          "preview_database_id": "db_local",
+          "migrations_dir": "config/db/migrations",
+        },
+      ],
+      // Raised from the top level's limits: every request of a test run comes from one address, and each limit keys on the client IP and
+      // route, so every engine's sign-ins, and a relying app's integration run against this server, spend one budget per route.
+      "ratelimits": [
+        { "name": "AUTH_LIMITER", "namespace_id": "1001", "simple": { "limit": 1000, "period": 60 } },
+        { "name": "FRONT_LIMITER", "namespace_id": "1002", "simple": { "limit": 1000, "period": 60 } },
+        { "name": "ADMIN_LIMITER", "namespace_id": "1003", "simple": { "limit": 1000, "period": 60 } },
       ],
       "r2_buckets": [{ "binding": "BACKUPS", "bucket_name": "auth-forge-backups" }],
     },

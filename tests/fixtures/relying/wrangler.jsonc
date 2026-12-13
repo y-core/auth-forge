@@ -1,5 +1,5 @@
-// A minimal relying app for workerd specs. `AUTH` is a service binding to auth-forge's `AuthBackChannel` entrypoint, never a
-// public route. It names `auth-forge`, the top-level Worker name, because `serveWorker` serves the top-level config, not `env.dev`.
+// A minimal relying app for the workerd specs and the browser set. `serveWorker` and `forge cf dev --tests` both serve `env.test`, so the top
+// level holds only what wrangler requires of it; `AUTH` is a service binding to auth-forge's `AuthBackChannel` entrypoint, never a public route.
 {
   "name": "auth-forge-relying-fixture",
   "main": "worker.ts",
@@ -7,11 +7,18 @@
   "compatibility_flags": ["no_nodejs_compat", "no_nodejs_compat_v2", "new_module_registry"],
   "workers_dev": false,
   "preview_urls": false,
-  // Holds `auth_deletion_cursor` from `@y-core/forge/auth/relying/schema.sql`, which a spec applies before a cron run.
-  "d1_databases": [{ "binding": "DB", "database_name": "auth-forge-relying-fixture", "database_id": "auth-forge-relying-fixture-local" }],
-  "services": [{ "binding": "AUTH", "service": "auth-forge", "entrypoint": "AuthBackChannel" }],
-  "ratelimits": [{ "name": "LIMITER", "namespace_id": "2001", "simple": { "limit": 1000, "period": 60 } }],
-  "secrets": { "required": ["APP_KEY_A", "APP_KEY_B", "AUTH_CLIENT_SECRET"] },
-  // A spec sets AUTH_ISSUER to the served auth-forge origin, its `SITE_ORIGIN`.
-  "vars": { "APP_KEY_ACTIVE": "A", "AUTH_ISSUER": "https://auth-forge.com", "AUTH_CLIENT_ID": "00000000-0000-7000-8000-000000000000" },
+  "env": {
+    // Served as `auth-forge-relying-fixture-test`, beside auth-forge's own `env.test`, `auth-forge-test`: by `serveWorker` in one runtime, and by
+    // `forge cf dev --tests` over wrangler's dev registry. A workerd spec sets AUTH_ISSUER to its served auth-forge origin.
+    "test": {
+      "workers_dev": false,
+      "preview_urls": false,
+      // Holds `auth_deletion_cursor` from `@y-core/forge/auth/relying/schema.sql`, which a spec applies before a cron run.
+      "d1_databases": [{ "binding": "DB", "database_name": "auth-forge-relying-fixture", "database_id": "auth-forge-relying-fixture-local" }],
+      "services": [{ "binding": "AUTH", "service": "auth-forge-test", "entrypoint": "AuthBackChannel" }],
+      "ratelimits": [{ "name": "LIMITER", "namespace_id": "2001", "simple": { "limit": 1000, "period": 60 } }],
+      "secrets": { "required": ["APP_KEY_A", "APP_KEY_B", "AUTH_CLIENT_SECRET"] },
+      "vars": { "APP_KEY_ACTIVE": "A", "AUTH_ISSUER": "https://auth.localhost:8790", "AUTH_CLIENT_ID": "0193c1d2-7a4e-7000-8000-0000000000f1" },
+    },
+  },
 }

@@ -133,7 +133,7 @@ describe("scheduled", () => {
     await db.binding.exec(`INSERT INTO auth_challenges (key, value, expires_at) VALUES ('auth:challenge||live', '{}', ${at + 60_000})`);
     expect((await db.rows("SELECT key FROM auth_challenges")).length).toBe(2);
 
-    await workerModule.scheduled?.(triggerAt(at), sqliteEnv(), createFakeExecutionContext() as never);
+    await workerModule.scheduled(triggerAt(at), sqliteEnv());
 
     expect(await db.rows("SELECT key FROM auth_challenges")).toEqual([{ key: "auth:challenge||live" }]);
   });
