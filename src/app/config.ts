@@ -52,7 +52,7 @@ export const AppConfigSchema = v.object({
 });
 
 export const appConfig = {
-  site: { url: createEnvRef("SITE_ORIGIN"), indexable: createEnvRef("SITE_INDEXABLE"), name: "Fleet sign-in" },
+  site: { url: createEnvRef("SITE_ORIGIN"), indexable: createEnvRef("SITE_INDEXABLE"), name: "Auth forge" },
   security: { appKey, authKey, healthSecret, approvalCode, devMailboxToken },
   mail: { apiKey: emailApiKey, from: createEnvRef("EMAIL_FROM") },
 };

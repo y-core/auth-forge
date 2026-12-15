@@ -1,17 +1,17 @@
 ---
-title: Integrating a fleet app
-description: "The auth-forge-specific values a fleet app delegates sign-in with: its service and issuer per environment, its registration, grants and the side-by-side run."
+title: Integrating a relying app
+description: "The values an app delegates sign-in to auth-forge with: its service and issuer per environment, its registration, grants and the side-by-side run."
 ---
 
-# Integrating a fleet app
+# Integrating a relying app
 
-> Owns the values a fleet app binds and names to sign its visitors in here, for each of its environments (§1), where it registers as a client
+> Owns the values a relying app binds and names to sign its visitors in here, for each of its environments (§1), where it registers as a client
 > (§2) and is granted access (§3), the commands, order and ports both Workers run on side by side (§4), and the cases that prove what a
 > withdrawn client or grant answers (§6). §5 points to the dev mailbox, which [`AUTH_HOST.md`][ah-5] §5 owns. The kit, the `forge auth` verbs
 > and this host's rulings are owned elsewhere, and this document restates none of them. Starter, at `/src/starter`, is the worked example of
 > the `env.dev` and `env.test` values: its `wrangler.jsonc` and its `tests/integration/auth/README.md`.
 >
-> Reader: a developer of a fleet app who delegates sign-in to auth-forge and needs the values to bind and the place to register.
+> Reader: a developer of an app who delegates sign-in to auth-forge and needs the values to bind and the place to register.
 >
 > Defers to: the forge relying README, `node_modules/@y-core/forge/src/auth/relying/README.md`, for the kit; `AUTH_MOUNTING.md` §9 for the
 > mount, registration and the local run; the forge auth README, `node_modules/@y-core/forge/src/tooling/auth/README.md`, for the `forge auth`

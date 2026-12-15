@@ -7,7 +7,7 @@ export const authMap = defineAuthRoutes("/auth");
 export const accountMap = defineAccountRoutes("/account");
 /** The admin user-management routes under `/admin`. */
 export const adminMap = defineAdminRoutes("/admin");
-/** The code+PKCE `/authorize` and `/signout` routes fleet apps send people to. */
+/** The code+PKCE `/authorize` and `/signout` routes relying apps send people to. */
 export const issuerMap = defineAuthIssuerRoutes("/");
 /** The admin client and grant routes under `/admin`. */
 export const issuerAdminMap = defineAuthIssuerAdminRoutes("/admin");

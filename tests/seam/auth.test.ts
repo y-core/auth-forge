@@ -5,7 +5,7 @@ import { AUTH_OTP_GUESS_CEILING, AUTH_OTP_MAX_ATTEMPTS } from "@y-core/forge/aut
 import { createAuthClientGrantStore, createAuthClientStore } from "@y-core/forge/auth/issuer";
 import { FORM_MAX_BYTES_DEFAULT } from "@y-core/forge/form";
 import { createD1Client } from "@y-core/forge/storage/db";
-import { captureLogs, findElement, findElements, readAttribute, readAttributeValues, readInnerMarkup } from "@y-core/forge/testing";
+import { captureLogs, findElement, findElements, findTag, readAttribute, readAttributeValues, readInnerMarkup } from "@y-core/forge/testing";
 import { openBunD1 } from "@y-core/forge/testing/d1/bun";
 import type { TestD1 } from "@y-core/forge/testing/d1/bun";
 import { deriveTotpCodes } from "@y-core/forge/testing/totp";
@@ -62,7 +62,7 @@ describe("auth host mount", () => {
     expect(readAttribute(html, "type", 'name="email"')).toBe("email");
   });
 
-  it("renders the sign-in page in the document shell, linking the built stylesheet, script and sprite", async () => {
+  it("renders the sign-in page in the document shell, linking the built stylesheet and script, under forge's top bar naming the host", async () => {
     const response = await get("/auth/signin", createAuthEnv());
 
     const html = await response.text();
@@ -72,8 +72,8 @@ describe("auth host mount", () => {
     expect(findElements(html, "div", 'data-slot="announcer"')).toEqual([
       '<div data-slot="announcer" data-scope="announcer" class="sr-only"><div data-slot="announcer-polite" aria-live="polite"></div><div data-slot="announcer-assertive" aria-live="assertive"></div></div>',
     ]);
-    expect(readAttribute(findElement(findElement(html, "div", 'data-slot="card-footer"'), "use"), "href")).toBe(
-      `${assets.path("svg/sprite.svg")}#icon-mail`,
+    expect(findElement(html, "span", 'data-ref="auth-brand"')).toBe(
+      '<span data-ref="auth-brand" class="flex items-center gap-2"><span class="text-sm font-semibold text-foreground">Auth forge</span></span>',
     );
   });
 
@@ -293,7 +293,7 @@ async function signinForm(browser: Browser, token: string | null): Promise<URLSe
 const CHALLENGE_REFUSED =
   `<p data-slot="field-error" class="text-sm font-normal text-destructive-text" id="field-email-error">` +
   `<svg data-slot="icon" viewBox="0 0 24 24" class="me-2 inline-block size-4" aria-hidden="true"><use href="${assets.path("svg/sprite.svg")}#icon-alert"></use></svg>` +
-  "Verification failed. Please try again.</p>";
+  "The security check did not pass. Try again.</p>";
 
 function fieldErrorsOf(html: string): string[] {
   return findElements(html, "p", 'data-slot="field-error"');
@@ -327,7 +327,7 @@ describe("Turnstile on the sign-in form", () => {
     expect(res.headers.get("location")).toBe("/auth/verify");
     expect(siteverified).toEqual([{ secret: TURNSTILE_SECRET, response: token, remoteip: CLIENT_IP }]);
     expect(sent.map((mail) => mail.to)).toEqual([ADA_EMAIL]);
-    expect(sent.map((mail) => mail.from)).toEqual([{ email: CONFIG_ENV.EMAIL_FROM ?? "", name: "Fleet sign-in" }]);
+    expect(sent.map((mail) => mail.from)).toEqual([{ email: CONFIG_ENV.EMAIL_FROM ?? "", name: "Auth forge" }]);
   });
 
   it("refuses a POST with a valid CSRF token and origin but no Turnstile token with 422, never asking siteverify and mailing nothing", async () => {
@@ -365,7 +365,7 @@ const WRONG_APPROVAL_CODE = "0".repeat(64);
 const APPROVAL_REFUSED =
   `<p data-slot="field-error" class="text-sm font-normal text-destructive-text" id="field-code-error">` +
   `<svg data-slot="icon" viewBox="0 0 24 24" class="me-2 inline-block size-4" aria-hidden="true"><use href="${assets.path("svg/sprite.svg")}#icon-alert"></use></svg>` +
-  "Approval failed. Please try again.</p>";
+  "That approval did not go through. Try again.</p>";
 
 async function approvalForm(browser: Browser, code: string, token: string | null): Promise<URLSearchParams> {
   const body = await browser.openForm(APPROVE);
@@ -654,7 +654,7 @@ async function signIn(browser: Browser): Promise<void> {
 
   expect((await browser.submit("/auth/enroll/totp/begin", await browser.openForm("/auth/enroll/totp"))).status).toBe(303);
   const enrollPage = await (await browser.send("/auth/enroll/totp")).text();
-  const uri = /otpauth:[^"<]*/.exec(enrollPage)?.[0].replaceAll("&amp;", "&") ?? "";
+  const uri = readAttribute(findElement(enrollPage, "a", 'data-ref="totp-open-app"'), "href").replaceAll("&amp;", "&");
   // One reading for both codes: the enrollment spends the earlier step, so the later one is still unspent for the step-up.
   const codes = await deriveTotpCodes(uri, Date.now());
   const confirm = formBody(enrollPage);
@@ -777,7 +777,9 @@ describe("auth host security headers", () => {
     const res = await browser.send(signoutPath(clientId, `${NOTES_ORIGIN}/elsewhere`));
 
     expect(res.status).toBe(400);
-    expect(findElement(await res.text(), "h1")).toBe('<h1 class="text-xl">This sign-out link is not valid</h1>');
+    expect(findElement(await res.text(), "h1")).toBe(
+      '<h1 class="text-xl font-semibold tracking-tight text-balance text-foreground">This sign-out link can&#39;t be used</h1>',
+    );
     expect(securityHeadersOf(res)).toEqual(EXPECTED_HEADERS);
   });
 
@@ -900,7 +902,7 @@ describe("passkey offer", () => {
     );
 
     expect(res.status).toBe(200);
-    expect(((await res.json()) as { rp: unknown }).rp).toEqual({ id: "auth-forge.com", name: "Fleet sign-in" });
+    expect(((await res.json()) as { rp: unknown }).rp).toEqual({ id: "auth-forge.com", name: "Auth forge" });
   });
 });
 
@@ -1010,7 +1012,7 @@ describe("auth host session cookie size", () => {
     const begin = await browser.page(toEnroll);
     const toConfirm = await browser.submit(begin.action, begin.body);
     const enrollPage = await browser.page(toConfirm);
-    const uri = /otpauth:[^"<]*/.exec(enrollPage.html)?.[0].replaceAll("&amp;", "&") ?? "";
+    const uri = readAttribute(findElement(enrollPage.html, "a", 'data-ref="totp-open-app"'), "href").replaceAll("&amp;", "&");
     const codes = await deriveTotpCodes(uri, Date.now());
     enrollPage.body.set("code", codes.previous);
     const toStepUp = await browser.submit(enrollPage.action, enrollPage.body);
@@ -1021,8 +1023,8 @@ describe("auth host session cookie size", () => {
     const toRecoveryCodes = await browser.submit(stepUp.action, stepUp.body);
     const generate = await browser.page(toRecoveryCodes);
     const shown = await (await browser.send(generate.action, { method: "POST", body: generate.body })).text();
+    // The confirmation form carries the staged set's code as a hidden field and the "saved" box's value, which formBody submits as checked.
     const confirm = formBody(shown);
-    confirm.set("code", /data-ref="recovery-codes"[^>]*>([A-Z0-9-]+)/.exec(shown)?.[1] ?? "");
     const confirmAction = readAttribute(findElement(shown, "form"), "action").replaceAll("&amp;", "&");
     const toCallback = await browser.send(await browser.submit(confirmAction, confirm));
 
@@ -1587,5 +1589,106 @@ describe("the issuer front channel's guards", () => {
     expect(statuses).toEqual([...repeated(200, 60), 429]);
     expect(last.headers.get("retry-after")).toBe("60");
     expect(await last.text()).toBe("Too many requests. Please try again later.");
+  });
+});
+
+function accountHomeFor(clientId: string): string {
+  return `/account?${new URLSearchParams({ client: clientId }).toString()}`;
+}
+
+function returnLinksOf(html: string): { href: string; text: string }[] {
+  return findElements(html, "a", 'data-ref="auth-top-link"').map((link) => ({ href: readAttribute(link, "href"), text: readInnerMarkup(link) }));
+}
+
+describe("the account home at /account", () => {
+  beforeAll(async () => {
+    db = await openBunD1();
+  });
+
+  afterAll(() => db.dispose());
+
+  beforeEach(async () => {
+    await db.reset();
+    await seedAda();
+    stubNetwork();
+  });
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    expect(unexpected).toEqual([]);
+  });
+
+  it("links a signed-in GET /account naming an enabled client back to its first redirect origin from the top bar, by name", async () => {
+    const browser = openBrowser(sqliteEnv());
+    await signIn(browser);
+    const clientId = await registerNotesFor(ADA_ID);
+
+    const res = await browser.send(accountHomeFor(clientId));
+
+    expect(res.status).toBe(200);
+    expect(returnLinksOf(await res.text())).toEqual([{ href: NOTES_ORIGIN, text: '<span aria-hidden="true">‹</span> Back to Notes' }]);
+  });
+
+  it("offers no return link on a signed-in GET /account naming no client", async () => {
+    const browser = openBrowser(sqliteEnv());
+    await signIn(browser);
+    await registerNotesFor(ADA_ID);
+
+    const res = await browser.send("/account");
+
+    expect(res.status).toBe(200);
+    expect(returnLinksOf(await res.text())).toEqual([]);
+  });
+
+  it("redirects an anonymous GET /account naming a client to sign-in, carrying the account URL as next", async () => {
+    const clientId = await registerNotesFor(ADA_ID);
+
+    const res = await openBrowser(sqliteEnv()).send(accountHomeFor(clientId));
+
+    expect(readRedirect(res)).toEqual({
+      status: 302,
+      origin: "https://location.invalid",
+      pathname: "/auth/signin",
+      query: { next: accountHomeFor(clientId) },
+    });
+  });
+});
+
+describe("the relying app's theme hint", () => {
+  beforeAll(async () => {
+    db = await openBunD1();
+  });
+
+  afterAll(() => db.dispose());
+
+  beforeEach(async () => {
+    await db.reset();
+    await seedAda();
+    stubNetwork();
+  });
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    expect(unexpected).toEqual([]);
+  });
+
+  it("paints the sign-in page an /authorize carrying theme=dark sends to dark, and remembers the hint in __Host-theme", async () => {
+    const browser = openBrowser(sqliteEnv());
+    const authorize = `${authorizePath(await registerNotesFor(ADA_ID))}&theme=dark`;
+
+    const toSignin = await browser.send(authorize);
+    const signin = await browser.send(toSignin.headers.get("location") ?? "");
+
+    expect(readRedirect(toSignin)).toEqual({
+      status: 302,
+      origin: "https://location.invalid",
+      pathname: "/auth/signin",
+      query: { next: authorize },
+    });
+    expect(signin.status).toBe(200);
+    expect(findTag(await signin.text(), "lang")).toBe('<html lang="en" data-theme-preference="dark" class="dark">');
+    expect(signin.headers.getSetCookie().filter((line) => line.startsWith("__Host-theme="))).toEqual([
+      `__Host-theme=${btoa("dark")}; HttpOnly; Max-Age=31536000; Path=/; SameSite=Lax; Secure`,
+    ]);
   });
 });

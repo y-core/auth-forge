@@ -1,4 +1,4 @@
-// The fleet's auth host. Relying apps reach its back channel through the `AuthBackChannel` entrypoint's RPC methods, by this `name`.
+// The auth host. Relying apps reach its back channel through the `AuthBackChannel` entrypoint's RPC methods, by this `name`.
 {
   "send_metrics": false,
   "name": "auth-forge",

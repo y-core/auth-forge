@@ -9,7 +9,7 @@ test("auth-forge on its local origin admits its own sign-in form, so the server 
   await page.goto(`${AUTH_ORIGIN}/auth/signin`);
   await page.getByLabel("Email address").fill("origin-probe@example.com");
 
-  await submitOnceArmed(page, "Sign in");
+  await submitOnceArmed(page, "Send a code");
 
   // The origin guard compares the form's Origin to SITE_ORIGIN, and refuses any other spelling with 403 before the verify page.
   await expect(

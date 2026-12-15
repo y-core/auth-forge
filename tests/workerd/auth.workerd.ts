@@ -14,7 +14,7 @@ const WRONG_APPROVAL_CODE = "0".repeat(64);
 const APPROVAL_REFUSED =
   `<p data-slot="field-error" class="text-sm font-normal text-destructive-text" id="field-code-error">` +
   `<svg data-slot="icon" viewBox="0 0 24 24" class="me-2 inline-block size-4" aria-hidden="true"><use href="/assets/svg/sprite.svg#icon-alert"></use></svg>` +
-  "Approval failed. Please try again.</p>";
+  "That approval did not go through. Try again.</p>";
 
 test.describe.configure({ mode: "serial" });
 
@@ -143,10 +143,12 @@ test.describe("a relying app's sign-in, served with auth-forge", () => {
     expect(expectRedirect(anonymous, 302)).toBe(`/auth/signin?${new URLSearchParams({ next: authorizePath }).toString()}`);
     expect(refused.status).toBe(400);
     expect(refused.headers.get("location")).toBeNull();
-    const cards = findElements(refusedHtml, "div", 'data-ref="issuer-refused"');
-    expect(cards).toHaveLength(1);
-    expect(findElements(cards[0] ?? "", "h1")).toEqual(['<h1 class="text-xl">This app cannot sign you in here</h1>']);
-    expect(findElements(cards[0] ?? "", "div", 'data-slot="card-description"').map(innerOf)).toEqual([
+    const pages = findElements(refusedHtml, "main", 'id="issuer-refused"');
+    expect(pages).toHaveLength(1);
+    expect(findElements(pages[0] ?? "", "h1")).toEqual([
+      '<h1 class="text-xl font-semibold tracking-tight text-balance text-foreground">This app cannot sign you in here</h1>',
+    ]);
+    expect(findElements(pages[0] ?? "", "p", 'data-slot="auth-step-description"').map(innerOf)).toEqual([
       "The app that sent you here is not registered with this sign-in service.",
     ]);
   });

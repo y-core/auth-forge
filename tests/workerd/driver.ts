@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { expect } from "@playwright/test";
 import { serveWorker } from "@y-core/forge/testing/harness";
 import type { ServedWorker } from "@y-core/forge/testing/harness";
-import { findElements, readAttribute } from "@y-core/forge/testing/markup";
+import { findElement, findElements, readAttribute } from "@y-core/forge/testing/markup";
 import { deriveTotpCodes } from "@y-core/forge/testing/totp";
 
 import { fixtures } from "../../src/app/secrets.fixtures";
@@ -135,7 +135,7 @@ export function createDriver(served: () => ServedWorker) {
     const begin = await client.openForm(toEnroll);
     const toConfirm = expectRedirect(await client.submit(begin.action, begin.body), 303);
     const enroll = await client.openForm(toConfirm);
-    const uri = /otpauth:[^"<]*/.exec(enroll.html)?.[0].replaceAll("&amp;", "&") ?? "";
+    const uri = readAttribute(findElement(enroll.html, "a", 'data-ref="totp-open-app"'), "href").replaceAll("&amp;", "&");
     // One reading for both codes: the enrollment spends the earlier step, so the later one is still unspent for the step-up.
     const readAt = Date.now();
     const codes = await deriveTotpCodes(uri, readAt);
@@ -155,7 +155,6 @@ export function createDriver(served: () => ServedWorker) {
     expect(shown.status).toBe(200);
     const shownHtml = await shown.text();
     const confirm = readForm(shownHtml);
-    confirm.body.set("code", /data-ref="recovery-codes"[^>]*>([A-Z0-9-]+)/.exec(shownHtml)?.[1] ?? "");
     expectRedirect(await client.submit(confirm.action, confirm.body), 303);
     return { ...client, totp: { uri, next } };
   }

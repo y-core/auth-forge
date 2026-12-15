@@ -9,9 +9,9 @@ description: "The local rulings: session storage, rate limits, the CSP form-acti
 > group (§2), the `form-action` posture (§3), how the first administrator is created (§4), what the notifier and the mail transports may log
 > and who may read a sent message (§5), the scheduled purge (§6) and the hostname that passkeys bind to (§7). What each flow does is forge's,
 > and this document restates none of it: §8 maps each threat to this host to its evidence, and cites each forge control rather than restating it.
-> §9 records where the browser set departs from the canon's port slots.
+> §9 records where the browser set departs from the canon's port slots, and §10 each local workaround (`FORGE_CONSUMPTION.md` §3b).
 >
-> Reader: a fleet admin who runs this Worker, or a developer of a fleet app who integrates with it, and who needs to know what this host chose and
+> Reader: an administrator who runs auth-forge, or a developer of a relying app who integrates with it, and who needs to know what this host chose and
 > why; or a reviewer who checks that each threat to this host has a control and the evidence that it holds; or a developer who runs or changes
 > the browser set and needs to know why its ports are fixed.
 >
@@ -24,7 +24,7 @@ description: "The local rulings: session storage, rate limits, the CSP form-acti
 
 - §1 Session data lives in the signed cookie: why there is no KV session store, and what the cookie costs
 - §2 Rate limits for each guard group: which limiter covers which routes, and why an absent one refuses
-- §3 CSP `form-action` adds each client per request: the host keeps `'self'` with no static fleet list, wires `journey` so forge adds the
+- §3 CSP `form-action` adds each client per request: the host keeps `'self'` with no static list of app origins, wires `journey` so forge adds the
   client's origin, and an app on `createAuthRelying` signs out globally by default
 - §4 First administrator through the approval code: how the first admin is claimed, why the operator deletes the code after the claim, and
   when the claim opens under `forge cf dev`
@@ -35,6 +35,7 @@ description: "The local rulings: session storage, rate limits, the CSP form-acti
   and the Worker stays unroutable until opened
 - §8 Security checklist of threats and evidence: each threat to this host, the control that answers it, and the test or ruling that proves it
 - §9 Browser set on fixed ports: why the browser set serves each Worker at a fixed port outside the slots of `TESTING.md` §6d
+- §10 Local workarounds for forge gaps: each gap in forge this repository covers locally, and when its workaround is deleted
 
 ---
 
@@ -99,7 +100,7 @@ the same way (`AUTH_MOUNTING.md` §1). The policies live in `src/app/config.ts`.
 
 **`AUTH_LIMITER` is set the tightest because each request can send mail and spend an account's guesses.** A guess budget bounds the guesses
 against one account and says nothing about a caller who asks across many (`AUTH_FLOWS.md` §8). `FRONT_LIMITER` is set the loosest because
-every fleet app sends its visitors to the front channel, for each sign-in and each step-up. The binding counts approximately and per Cloudflare
+every relying app sends its visitors to the front channel, for each sign-in and each step-up. The binding counts approximately and per Cloudflare
 location, so each limit brakes a hostile rate and is not a quota (`SECURITY_HARDENING.md` §4c).
 
 **`account` spends `FRONT_LIMITER` because a signed-in visitor moves between account pages freely.** The tighter budget would buy nothing
@@ -112,9 +113,9 @@ chain's binding check on every request.
 
 ## 3. CSP `form-action` adds each client per request
 
-**The auth host serves forge's default `form-action 'self'`, sets no static list of fleet origins, and sets no hand-written header.** A fleet
-origin is known only per request, once forge has matched the request to a registered client or post-logout URI. A static list of every fleet
-origin would widen every page for nothing. Forge adds the matched origin to the page that submits the form (`SECURITY_HARDENING.md` §2h).
+**The auth host serves forge's default `form-action 'self'`, sets no static list of relying-app origins, and sets no hand-written header.** A relying
+app's origin is known only per request, once forge has matched the request to a registered client or post-logout URI. A static list of every relying
+app's origin would widen every page for nothing. Forge adds the matched origin to the page that submits the form (`SECURITY_HARDENING.md` §2h).
 
 **The host sets `journey` to `createAuthIssuerJourney` in `src/auth/app/auth.ts`, over the routes and stores `registerAuthIssuer` is given.**
 That option lets forge add the journey client's origin and name the app on the auth pages. Which pages add which origin, and when they add
@@ -263,6 +264,11 @@ twice: its slots give the browser set 8788, and `apps-testing-ephemeral-port` gi
 | --- | --- |
 | A port fixed before the run | `enableLocalOrigins` takes each origin with an explicit port. The relying fixture's committed `env.test` names auth-forge's origin, port included, as its `AUTH_ISSUER`, so a port the OS picks at start cannot match it. `tests/browser/origin.browser.ts` › `the relying fixture on its local origin sends a sign-in to auth-forge's origin as the seeded client, so it serves its env.test vars` fails the run when the two disagree. |
 | A port outside the slots | `.forge/settings.json` is each developer's own and may serve the dev profile on a slot, and `forge cf dev` refuses to start the dev and tests profiles on one port. `playwright.config.ts` therefore passes each Worker its own `--port`. |
+
+## 10. Local workarounds for forge gaps
+
+**This repository holds no local workaround for a forge gap.** A new one is added here as a row naming the workaround, the gap in forge it
+covers and when it is deleted (`FORGE_CONSUMPTION.md` §3b).
 
 [gc]: ./GUARD_COVERAGE.md
 [gc-1]: ./GUARD_COVERAGE.md#1-rows-cases-and-suites-in-this-map

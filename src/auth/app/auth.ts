@@ -28,7 +28,7 @@ import {
   registerAuth,
   resolveAuth,
 } from "@y-core/forge/auth/web";
-import type { AuthSecondFactorOffers, AuthTurnstileOptions, AuthWebOptions } from "@y-core/forge/auth/web";
+import type { AuthBrand, AuthSecondFactorOffers, AuthTurnstileOptions, AuthWebOptions } from "@y-core/forge/auth/web";
 import type { AppContext } from "@y-core/forge/context";
 import { createLogger } from "@y-core/forge/logging";
 import { createAnonymousSession } from "@y-core/forge/session";
@@ -36,6 +36,7 @@ import { createD1Client } from "@y-core/forge/storage/db";
 
 import {
   adminLimit,
+  appConfig,
   authLimit,
   configStore,
   frontLimit,
@@ -60,6 +61,7 @@ export interface AuthHost {
 
 const paths = { auth: createAuthPaths(authMap), account: createAuthPaths(accountMap), admin: createAuthPaths(adminMap) };
 const turnstile: AuthTurnstileOptions<AppEnv> = {};
+const brand: AuthBrand = { name: appConfig.site.name };
 
 function secondFactorOffers(rpId: DevWiring["passkeyRpId"]): AuthSecondFactorOffers<AppEnv> {
   return {
@@ -126,6 +128,7 @@ export function createAuthHost(wiring: Pick<DevWiring, "mail" | "passkeyRpId">, 
     settledPath: paths.account.factors(),
     turnstile,
     journey: createAuthIssuerJourney<AppEnv>({ routes: issuerMap, stores: issuerStores }),
+    brand,
   };
   const identity = { services: resolveServices, signinPath: paths.auth.signin() };
   const enrollment = {
@@ -142,6 +145,7 @@ export function createAuthHost(wiring: Pick<DevWiring, "mail" | "passkeyRpId">, 
     ring: resolveCsrfRing,
     turnstile,
     icon: CoreIcon,
+    brand,
   });
   const contributions: readonly MiddlewareContribution<AppEnv>[] = [
     {

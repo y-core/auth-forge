@@ -39,35 +39,42 @@ export async function submitOnceArmed(page: Page, button: string): Promise<void>
   await submit.click();
 }
 
-async function confirmCode(page: Page, code: string): Promise<void> {
-  await page.getByLabel("Verification code").fill(code);
-  await submitOnceArmed(page, "Confirm");
+async function confirmCode(page: Page, label: "Emailed code" | "Authenticator app code", code: string): Promise<void> {
+  await page.getByLabel(label).fill(code);
+  await submitOnceArmed(page, "Verify code");
 }
 
 /** Submits `email` on the sign-in form `page` shows, and waits for the verify page. */
 export async function requestSignInCode(page: Page, email: string): Promise<void> {
   await page.getByLabel("Email address").fill(email);
-  await submitOnceArmed(page, "Sign in");
+  await submitOnceArmed(page, "Send a code");
   await expect(page).toHaveURL(/\/auth\/verify(\?|$)/);
 }
 
 /** Confirms the code mailed to `email` after the `seen` messages its mailbox already held. */
 export async function confirmMailedCode(page: Page, request: APIRequestContext, email: string, seen = 0): Promise<void> {
-  await confirmCode(page, await readMailedCode(request, email, seen));
+  await confirmCode(page, "Emailed code", await readMailedCode(request, email, seen));
 }
 
 /** Confirms `email`'s mailed code, then the seeded authenticator app's code. */
 export async function confirmSignIn(page: Page, request: APIRequestContext, email: string): Promise<void> {
   await confirmMailedCode(page, request, email);
   // The second factor replaces the form in place on the same URL, so the spec waits for its prompt before filling the field.
-  await expect(page.getByText("Enter the current code from your authenticator app.")).toBeVisible();
+  await expect(page.getByText("Open your authenticator app and enter the code it shows")).toBeVisible();
   // The current step's code is accepted even when it lands in the next step, inside the one-step drift window, so no boundary wait is needed.
   const { current } = await deriveTotpCodes(SEEDED_TOTP_URI, Date.now());
-  await confirmCode(page, current);
+  await confirmCode(page, "Authenticator app code", current);
 }
 
 /** Signs `email` in from the sign-in form `page` shows, through `confirmSignIn`. */
 export async function completeSignIn(page: Page, request: APIRequestContext, email: string): Promise<void> {
   await requestSignInCode(page, email);
   await confirmSignIn(page, request, email);
+}
+
+/** Signs `email` in on auth-forge's own sign-in page, with no app to return to, and waits to leave the auth pages. */
+export async function signInDirectly(page: Page, request: APIRequestContext, email: string): Promise<void> {
+  await page.goto("/auth/signin");
+  await completeSignIn(page, request, email);
+  await expect(page).not.toHaveURL(/\/auth\//);
 }

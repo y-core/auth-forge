@@ -1,11 +1,13 @@
 import { expect, test } from "@playwright/test";
 import type { BrowserContext, Page } from "@playwright/test";
+import { deriveTotpCodes } from "@y-core/forge/testing/totp";
 import { serveTurnstileStandIn } from "@y-core/forge/testing/turnstile";
 import { addVirtualAuthenticator } from "@y-core/forge/testing/webauthn";
 
+import { grantOnFixture } from "./forge-cli";
 import { AUTH_ORIGIN, RELYING_ORIGIN } from "./hosts";
 import { journeyAddress, SEEDED_CLIENT } from "./seeded";
-import { completeSignIn, confirmMailedCode, confirmSignIn, countMail, requestSignInCode } from "./signin";
+import { completeSignIn, confirmMailedCode, confirmSignIn, countMail, requestSignInCode, signInDirectly, submitOnceArmed } from "./signin";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -42,7 +44,8 @@ test("signs in from the relying fixture with an emailed code and the authenticat
 
   await page.goto(`${RELYING_ORIGIN}/private`);
   await expect(page).toHaveURL(startsWith(`${AUTH_ORIGIN}/auth/signin?`));
-  await expect(named).toHaveText("Continue to Fixture Notes");
+  await expect(page.locator("[data-ref='auth-brand']")).toHaveText("Auth forge");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Sign in to Fixture Notes");
   await requestSignInCode(page, email);
   await expect(named).toHaveText("Continue to Fixture Notes");
   const landed = page.waitForResponse(`${RELYING_ORIGIN}/private`);
@@ -50,6 +53,57 @@ test("signs in from the relying fixture with an emailed code and the authenticat
 
   await expect(page).toHaveURL(`${RELYING_ORIGIN}/private`);
   expect(await (await landed).json()).toEqual({ userId: expect.stringMatching(UUID), role: "member" });
+});
+
+test("signs a new visitor up from the relying fixture's /auth/signup through prompt=create, through verify, enrollment and recovery codes, back to the fixture's callback", async ({
+  context,
+  page,
+  request,
+  browserName,
+}) => {
+  await serveTurnstileStandIn(context);
+  const email = `signup+${browserName}@example.com`;
+  const authorizeCalls: URL[] = [];
+  page.on("request", (sent) => {
+    if (sent.url().startsWith(`${AUTH_ORIGIN}/authorize?`)) authorizeCalls.push(new URL(sent.url()));
+  });
+
+  await page.goto(`${RELYING_ORIGIN}/auth/signup?next=%2Fprivate`);
+  await expect(page).toHaveURL(startsWith(`${AUTH_ORIGIN}/auth/signup?`));
+  const authorize = authorizeCalls[0];
+  const authorizePath = `${authorize?.pathname ?? ""}${authorize?.search ?? ""}`;
+  expect([authorize?.searchParams.get("prompt"), authorize?.searchParams.get("client_id")]).toEqual(["create", SEEDED_CLIENT.id]);
+  expect(new URL(page.url()).searchParams.get("next")).toBe(authorizePath);
+  await page.getByLabel("Email address").fill(email);
+  await submitOnceArmed(page, "Create account");
+  await expect(page).toHaveURL(/\/auth\/verify\?/);
+  // The fixture's client admits invitees only, and the sign-up has just written the account, so it is granted before /authorize is reached again.
+  grantOnFixture(email, "member");
+  await confirmMailedCode(page, request, email);
+
+  await expect(page).toHaveURL(startsWith(`${AUTH_ORIGIN}/auth/enroll/totp`));
+  await page.getByRole("button", { name: "Set up authenticator app" }).click();
+  const openApp = page.locator("[data-ref='totp-open-app']");
+  await expect(openApp).toHaveAttribute("href", /^otpauth:/);
+  const totpUri = String(await openApp.getAttribute("href"));
+  const enrolledAt = Date.now();
+  await page.getByLabel("Enter the 6-digit code from the app").fill((await deriveTotpCodes(totpUri, enrolledAt)).current);
+  await submitOnceArmed(page, "Confirm the code");
+  await expect(page).toHaveURL(startsWith(`${AUTH_ORIGIN}/auth/verify?`));
+  // Enrollment spends the current step, so the step-up takes the next one, inside the server's one-step drift.
+  await page.getByLabel("Authenticator app code").fill((await deriveTotpCodes(totpUri, enrolledAt + 30_000)).current);
+  await submitOnceArmed(page, "Verify code");
+  await expect(page).toHaveURL(startsWith(`${AUTH_ORIGIN}/account/recovery-codes?`));
+  await page.getByRole("button", { name: "Generate recovery codes" }).click();
+  await page.getByLabel("I have saved my recovery codes").check();
+  const landed = page.waitForResponse(`${RELYING_ORIGIN}/private`);
+  const callback = page.waitForRequest((sent) => sent.url().startsWith(`${RELYING_ORIGIN}/auth/callback?`));
+  await page.getByRole("button", { name: "Continue" }).click();
+
+  expect(new URL((await callback).url()).searchParams.get("state")).toBe(authorize?.searchParams.get("state"));
+  await expect(page).toHaveURL(`${RELYING_ORIGIN}/private`);
+  expect(await (await landed).json()).toEqual({ userId: expect.stringMatching(UUID), role: "member" });
+  expect(authorizeCalls.map((call) => `${call.pathname}${call.search}`)).toEqual([authorizePath, authorizePath]);
 });
 
 test("signs out of the relying fixture and auth-forge at once with script off, through auth-forge's confirm page and back to the fixture", async ({
@@ -84,7 +138,7 @@ test("signs out of the relying fixture and auth-forge at once with script off, t
   await noScript.close();
 });
 
-test("answers an account holding no grant on the fixture with auth-forge's access-denied page, naming the app and linking back to it", async ({
+test("answers an account holding no grant on the fixture with auth-forge's access-denied page, naming the app and linking back to it from the top bar", async ({
   context,
   page,
   request,
@@ -101,12 +155,15 @@ test("answers an account holding no grant on the fixture with auth-forge's acces
 
   expect((await refused).status()).toBe(403);
   await expect(page).toHaveURL(startsWith(`${AUTH_ORIGIN}/authorize?`));
-  const card = page.locator("[data-ref='issuer-denied']");
-  await expect(card.getByRole("heading", { level: 1 })).toHaveText("You do not have access to Fixture Notes");
-  await expect(card.locator("[data-slot='card-description']")).toHaveText(
+  const denied = page.locator("main#issuer-denied");
+  await expect(denied.getByRole("heading", { level: 1 })).toHaveText("You do not have access to Fixture Notes");
+  await expect(denied.locator("[data-slot='auth-step-description']")).toHaveText(
     `You are signed in as ${email}. Ask an administrator of Fixture Notes for access, or sign in with another account.`,
   );
-  await expect(card.getByRole("link", { name: "Return to Fixture Notes" })).toHaveAttribute("href", RELYING_ORIGIN);
+  const back = denied.locator("[data-ref='auth-top-link']");
+  await expect(back).toHaveAttribute("data-kind", "app");
+  await expect(back).toHaveAttribute("href", RELYING_ORIGIN);
+  await expect(back).toHaveText("‹ Back to Fixture Notes");
 });
 
 test("lets an administrator grant an account access on /admin/clients/<id>/members, in the role the fixture then reads", async ({
@@ -118,9 +175,7 @@ test("lets an administrator grant an account access on /admin/clients/<id>/membe
 }) => {
   await serveTurnstileStandIn(context);
   const grantee = journeyAddress(browserName, "grantee");
-  await page.goto("/auth/signin");
-  await completeSignIn(page, request, journeyAddress(browserName, "admin"));
-  await expect(page).not.toHaveURL(/\/auth\//);
+  await signInDirectly(page, request, journeyAddress(browserName, "admin"));
   await page.goto(`/admin/clients/${SEEDED_CLIENT.id}/members`);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Who has access to Fixture Notes");
   const granted = page.getByRole("row").filter({ hasText: grantee });

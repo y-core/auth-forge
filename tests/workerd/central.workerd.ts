@@ -1,5 +1,8 @@
+import { randomBytes } from "node:crypto";
+
 import { expect, test } from "@playwright/test";
-import { registerTestAuthClient } from "@y-core/forge/testing/auth-client";
+import type { AuthBackChannelBinding } from "@y-core/forge/auth/relying";
+import { createPkcePair, registerTestAuthClient } from "@y-core/forge/testing/auth-client";
 import type { ServedWorker } from "@y-core/forge/testing/harness";
 import { findElements } from "@y-core/forge/testing/markup";
 
@@ -62,6 +65,14 @@ async function accountIdOf(email: string): Promise<string> {
   return (row?.id ?? "").replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
 }
 
+async function sessionsRevokedOf(userId: string): Promise<number> {
+  const row = await authDb
+    .prepare("SELECT COUNT(*) AS n FROM auth_security_events WHERE lower(hex(user_id)) = ? AND type = 'sessions-revoked'")
+    .bind(userId.replaceAll("-", ""))
+    .first<{ n: number }>();
+  return row?.n ?? 0;
+}
+
 async function grant(email: string, role: string): Promise<void> {
   const members = `/admin/clients/${clientId}/members`;
   const form = await admin.openForm(members, members);
@@ -106,6 +117,35 @@ async function removeAccount(email: string): Promise<Response> {
   return admin.submit(remove, readForm(form).body);
 }
 
+function relyingBinding(env: Record<string, unknown>): AuthBackChannelBinding {
+  return env["AUTH"] as AuthBackChannelBinding;
+}
+
+async function redeemChildOverBinding(account: Client): Promise<Uint8Array> {
+  const redirectUri = `${RELYING_ORIGIN}/auth/callback`;
+  const pkce = await createPkcePair();
+  const authorize = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    state: randomBytes(16).toString("base64url"),
+    code_challenge: pkce.challenge,
+    code_challenge_method: "S256",
+  });
+  const code = new URL(expectRedirect(await account.send(`/authorize?${authorize.toString()}`), 302)).searchParams.get("code") ?? "";
+  const tokenHash = new Uint8Array(randomBytes(32));
+  const binding = relyingBinding(await served.harness.getWorker(RELYING).getEnv());
+  const redeemed = await binding.token({
+    clientId,
+    clientSecret: fixtures.AUTH_CLIENT_SECRET,
+    code,
+    codeVerifier: pkce.verifier,
+    redirectUri,
+    tokenHash,
+  });
+  expect(redeemed).toMatchObject({ ok: true });
+  return tokenHash;
+}
+
 async function pullDeletions(): Promise<{ outcome: string; records: Record<string, unknown>[] }> {
   served.harness.clearLogs();
   const { outcome } = await served.harness.getWorker(RELYING).scheduled({ cron: "0 * * * *", scheduledTime: new Date() });
@@ -144,12 +184,16 @@ function cspOf(res: Response): string {
   return (res.headers.get("content-security-policy") ?? "").replace(NONCE, "'nonce-NONCE'");
 }
 
+const SIGNIN_NAMING_THE_APP =
+  '<h1 class="text-xl font-semibold tracking-tight text-balance text-foreground">' +
+  'Sign in to <span data-ref="journey-app-name">Fixture Notes &amp; Co&#39;s</span></h1>';
+
 const NAMING_THE_APP =
-  '<div data-slot="card-description" class="col-start-1 text-sm text-muted-foreground" data-ref="journey-app">' +
-  'Continue to <span data-ref="journey-app-name" class="font-semibold text-foreground">Fixture Notes &amp; Co&#39;s</span></div>';
+  '<p data-ref="journey-app" class="text-center text-sm text-muted-foreground">' +
+  'Continue to <span data-ref="journey-app-name" class="font-semibold text-foreground">Fixture Notes &amp; Co&#39;s</span></p>';
 
 function namingTheApp(html: string): string[] {
-  return findElements(html, "div", 'data-ref="journey-app"');
+  return findElements(html, "p", 'data-ref="journey-app"');
 }
 
 async function pageAndForm(client: Client, path: string): Promise<{ res: Response; html: string; action: string; body: URLSearchParams }> {
@@ -190,8 +234,8 @@ test("signs a visitor in from the relying fixture through auth-forge's sign-in, 
   expect([at(toAuthorize), authorize.searchParams.get("client_id")]).toEqual([`${origin}/authorize`, clientId]);
   expect(toAuthSignin).toBe(`/auth/signin?${new URLSearchParams({ next: authorizePath }).toString()}`);
   expect([signin.res.status, emailed.res.status, authenticator.res.status]).toEqual([200, 200, 200]);
-  expect([namingTheApp(signin.html), namingTheApp(emailed.html), namingTheApp(authenticator.html)]).toEqual([
-    [NAMING_THE_APP],
+  expect([findElements(signin.html, "h1"), namingTheApp(emailed.html), namingTheApp(authenticator.html)]).toEqual([
+    [SIGNIN_NAMING_THE_APP],
     [NAMING_THE_APP],
     [NAMING_THE_APP],
   ]);
@@ -295,6 +339,31 @@ test("answers the fixture's next request 503 once an administrator disables its 
       message: "auth relying back channel failure",
     },
   ]);
+});
+
+test("ends the parent session and its sibling child when a child's back-channel revoke names scope parent, recording sessions-revoked", async () => {
+  const email = "parent@example.com";
+  const account = await member(email);
+  const [revoking, sibling] = [await redeemChildOverBinding(account), await redeemChildOverBinding(account)];
+  const binding = relyingBinding(await served.harness.getWorker(RELYING).getEnv());
+  const credentials = { clientId, clientSecret: fixtures.AUTH_CLIENT_SECRET };
+  const before = await Promise.all([revoking, sibling].map((tokenHash) => binding.resolve({ ...credentials, tokenHash })));
+  const userId = await accountIdOf(email);
+  const eventsBefore = await sessionsRevokedOf(userId);
+
+  const revoked = await binding.revoke({ ...credentials, tokenHash: revoking, scope: "parent" });
+
+  const held = before.map((answer) => (answer.ok && answer.data !== null ? answer.data : null));
+  expect(held.map((session) => session?.user.id)).toEqual([userId, userId]);
+  expect(held[0]?.session.id).toBe(held[1]?.session.id);
+  expect(held[0]?.clientSession.id).not.toBe(held[1]?.clientSession.id);
+  expect(revoked).toEqual({ ok: true, data: { revoked: true } });
+  expect([await binding.resolve({ ...credentials, tokenHash: revoking }), await binding.resolve({ ...credentials, tokenHash: sibling })]).toEqual([
+    { ok: true, data: null },
+    { ok: true, data: null },
+  ]);
+  expect(expectRedirect(await account.send("/account/factors"), 302)).toBe("/auth/signin?next=%2Faccount%2Ffactors");
+  expect(await sessionsRevokedOf(userId)).toBe(eventsBefore + 1);
 });
 
 test("carries an account deleted on auth-forge to the fixture's deletion pull through auth-forge's tombstone trigger", async () => {

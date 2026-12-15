@@ -1,10 +1,10 @@
 # CLAUDE.md
 
 **auth-forge** is the fleet's central authentication Worker, on Cloudflare Workers + D1: email-OTP sign-in, TOTP and passkey second factors,
-recovery codes and per-app grants, served to fleet apps over code+PKCE and the `AuthBackChannel` Workers-RPC entrypoint from
+recovery codes and per-app grants, served to relying apps over code+PKCE and the `AuthBackChannel` Workers-RPC entrypoint from
 `@y-core/forge/auth/issuer`.
 
-**It has three customers, and every change states which it serves:** (a) people signing in, (b) fleet apps integrating with it, (c) fleet admins
+**It has three customers, and every change states which it serves:** (a) people signing in, (b) relying apps integrating with it, (c) administrators
 managing clients and grants.
 
 The rules are the governing documents: the canon, which ships in the installed package under `warden/canon/` (`warden/CATALOGUE.md` lists it),

@@ -63,7 +63,7 @@ function createRelyingKit(env: RelyingEnv): AuthRelyingKit<RelyingEnv> {
   });
 }
 
-/** Pulls auth-forge's deletion feed once, as a fleet app's cron does. */
+/** Pulls auth-forge's deletion feed once, as a relying app's cron does. */
 export function syncRelyingDeletions(env: RelyingEnv) {
   return createRelyingKit(env).scheduled(env);
 }

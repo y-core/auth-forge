@@ -31,6 +31,9 @@ export const SEEDED_JOURNEYS = {
   grantee: { role: undefined, admin: false },
   admin: { role: undefined, admin: true },
   passkey: { role: "member", admin: false },
+  account: { role: undefined, admin: false },
+  returning: { role: undefined, admin: false },
+  keyholder: { role: undefined, admin: false },
 } as const;
 
 export type SeededJourney = keyof typeof SEEDED_JOURNEYS;
