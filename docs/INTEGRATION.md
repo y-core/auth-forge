@@ -14,9 +14,9 @@ description: "The values an app delegates sign-in to auth-forge with: its servic
 > Reader: a developer of an app who delegates sign-in to auth-forge and needs the values to bind and the place to register.
 >
 > Defers to: the forge relying README, `node_modules/@y-core/forge/src/auth/relying/README.md`, for the kit; `AUTH_MOUNTING.md` §9 for the
-> mount, registration and the local run; the forge auth README, `node_modules/@y-core/forge/src/tooling/auth/README.md`, for the `forge auth`
-> verbs; `AUTH_CENTRAL.md` §2b and §6 for access policies and failing closed; [`AUTH_HOST.md`][ah-4] §4, [`AUTH_HOST.md`][ah-5] §5,
-> [`AUTH_HOST.md`][ah-7] §7 and [`AUTH_HOST.md`][ah-9] §9 for this host's rulings; `AGENT_GUIDE.md` §8a for the normative words.
+> mount, registration and the local run, and `AUTH_MOUNTING.md` §9c for the `forge auth` verbs; `AUTH_CENTRAL.md` §2b and §6 for access
+> policies and failing closed; [`AUTH_HOST.md`][ah-4] §4, [`AUTH_HOST.md`][ah-5] §5, [`AUTH_HOST.md`][ah-7] §7
+> and [`AUTH_HOST.md`][ah-9] §9 for this host's rulings; `AGENT_GUIDE.md` §8a for the normative words.
 
 ---
 
@@ -50,9 +50,9 @@ is declared and typed is `AUTH_MOUNTING.md` §9b and §9d.
 
 ## 2. Registering an app as a client
 
-**Register the app with `forge auth client add`, run from `/src/auth-forge`.** The flags for each environment, the URIs and the access policy
-are the forge auth README's, and the values to configure are `AUTH_MOUNTING.md` §9c's. `tests/browser/global.setup.ts` registers the relying
-fixture for a test run.
+**Register the app with `forge auth client add`, run from `/src/auth-forge`.** The values to configure, the flags for each environment, the URIs
+and the access policy are `AUTH_MOUNTING.md` §9c's, together with the `forge auth` README that section links. `tests/browser/global.setup.ts`
+registers the relying fixture for a test run.
 
 ## 3. Granting access through the admin pages
 

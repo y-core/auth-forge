@@ -1,11 +1,20 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
 import { assets } from "@assets";
-import { AUTH_OTP_GUESS_CEILING, AUTH_OTP_MAX_ATTEMPTS } from "@y-core/forge/auth";
+import { AUTH_OTP_GUESS_CEILING } from "@y-core/forge/auth";
 import { createAuthClientGrantStore, createAuthClientStore } from "@y-core/forge/auth/issuer";
 import { FORM_MAX_BYTES_DEFAULT } from "@y-core/forge/form";
 import { createD1Client } from "@y-core/forge/storage/db";
-import { captureLogs, findElement, findElements, findTag, readAttribute, readAttributeValues, readInnerMarkup } from "@y-core/forge/testing";
+import {
+  captureLogs,
+  createFakeAuthD1,
+  findElement,
+  findElements,
+  findTag,
+  readAttribute,
+  readAttributeValues,
+  readInnerMarkup,
+} from "@y-core/forge/testing";
 import { openBunD1 } from "@y-core/forge/testing/d1/bun";
 import type { TestD1 } from "@y-core/forge/testing/d1/bun";
 import { deriveTotpCodes } from "@y-core/forge/testing/totp";
@@ -699,10 +708,6 @@ function signoutPath(clientId: string, postLogoutUri: string): string {
   return `/signout?${new URLSearchParams({ client_id: clientId, post_logout_redirect_uri: postLogoutUri }).toString()}`;
 }
 
-function signinContinuing(next: string): string {
-  return `/auth/signin?${new URLSearchParams({ next }).toString()}`;
-}
-
 function journeyAppNamesOf(html: string): string[] {
   return findElements(html, "span", 'data-ref="journey-app-name"').map(readInnerMarkup);
 }
@@ -786,7 +791,7 @@ describe("auth host security headers", () => {
   it("adds the journey client's origin to form-action and names the app on GET /auth/signin continuing to its /authorize", async () => {
     const clientId = await registerNotesFor(ADA_ID);
 
-    const res = await openBrowser(sqliteEnv()).send(signinContinuing(authorizePath(clientId)));
+    const res = await openBrowser(sqliteEnv()).send(entryContinuing("/auth/signin", authorizePath(clientId)));
 
     expect(res.status).toBe(200);
     expect(journeyAppNamesOf(await res.text())).toEqual(["Notes"]);
@@ -799,7 +804,7 @@ describe("auth host security headers", () => {
   ])("keeps form-action 'self' and names no app on GET /auth/signin whose next %s", async (_label, next) => {
     const clientId = await registerNotesFor(ADA_ID);
 
-    const res = await openBrowser(sqliteEnv()).send(signinContinuing(next(clientId)));
+    const res = await openBrowser(sqliteEnv()).send(entryContinuing("/auth/signin", next(clientId)));
 
     expect(res.status).toBe(200);
     expect(journeyAppNamesOf(await res.text())).toEqual([]);
@@ -1230,10 +1235,9 @@ async function lockOutAda(browser: Browser): Promise<Response> {
     "/auth/verify",
   );
   const code = /code is (\d{6})/.exec(sent[0]?.text ?? "")?.[1] ?? "";
-  // One window of wrong guesses short of the lifetime ceiling.
-  await db.binding.exec(
-    `UPDATE auth_otp_budget SET failed_total = ${AUTH_OTP_GUESS_CEILING - AUTH_OTP_MAX_ATTEMPTS + 1} WHERE user_id = ${ADA_KEY}`,
-  );
+  // One wrong guess short of the lifetime ceiling, so the guess reaches it and the next request locks (forge AUTH_FLOWS.md §8). One guess
+  // leaves this browser's window open, which the unlock does not reset.
+  await db.binding.exec(`UPDATE auth_otp_budget SET failed_total = ${AUTH_OTP_GUESS_CEILING - 1} WHERE user_id = ${ADA_KEY}`);
   const verify = await browser.openForm("/auth/verify");
   verify.set("cf-turnstile-response", solvedToken("auth-verify"));
   // Each digit moved by one, so the guess is six digits and never the one mailed.
@@ -1241,7 +1245,7 @@ async function lockOutAda(browser: Browser): Promise<Response> {
     "code",
     code.replace(/\d/g, (digit) => String((Number(digit) + 1) % 10)),
   );
-  for (let guess = 0; guess < AUTH_OTP_MAX_ATTEMPTS; guess += 1) expect((await browser.submit("/auth/verify", verify)).status).toBe(422);
+  expect((await browser.submit("/auth/verify", verify)).status).toBe(422);
   await lapseResendCooldown();
   return browser.submit("/auth/signin", await signinForm(browser, solvedToken("auth-signin")));
 }
@@ -1277,12 +1281,9 @@ describe("the emailed-code unlock link the auth host mails", () => {
       links: links.map((link) => ({ origin: link.origin, pathname: link.pathname, params: [...link.searchParams.keys()] })),
     }).toEqual({
       signin: "/auth/verify",
-      to: [ADA_EMAIL, ADA_EMAIL],
+      to: [ADA_EMAIL],
       codes: 0,
-      links: [
-        { origin: SITE_ORIGIN, pathname: "/auth/unlock", params: ["token"] },
-        { origin: SITE_ORIGIN, pathname: "/auth/unlock", params: ["token"] },
-      ],
+      links: [{ origin: SITE_ORIGIN, pathname: "/auth/unlock", params: ["token"] }],
     });
 
     const link = links[0] ?? linkIn("");
@@ -1318,7 +1319,7 @@ describe("the emailed-code unlock link the auth host mails", () => {
 
     const logged = JSON.stringify(capture.records);
     const secrets = [ADA_EMAIL, ...links.map((mailed) => mailed.searchParams.get("token") ?? "")];
-    expect({ tokens: links.length, logged: secrets.filter((secret) => logged.includes(secret)) }).toEqual({ tokens: 2, logged: [] });
+    expect({ tokens: links.length, logged: secrets.filter((secret) => logged.includes(secret)) }).toEqual({ tokens: 1, logged: [] });
     const unlockPaths = capture.records
       .filter((record) => record.message === "request.completed")
       .map((record) => record.data?.["path"])
@@ -1690,5 +1691,255 @@ describe("the relying app's theme hint", () => {
     expect(signin.headers.getSetCookie().filter((line) => line.startsWith("__Host-theme="))).toEqual([
       `__Host-theme=${btoa("dark")}; HttpOnly; Max-Age=31536000; Path=/; SameSite=Lax; Secure`,
     ]);
+  });
+});
+
+// Where a completed sign-in lands on this host: the account factors page, settledPath in the auth mount.
+const SETTLED = "/account/factors";
+const ACCOUNT_HOME = "/account";
+const GRACE_EMAIL = "grace@example.com";
+
+const ENTRY_PAGES = [
+  ["sign-in", "/auth/signin", "auth-signin"],
+  ["sign-up", "/auth/signup", "auth-signup"],
+] as const;
+
+function entryContinuing(page: string, next: string): string {
+  return `${page}?${new URLSearchParams({ next }).toString()}`;
+}
+
+async function openEntryForm(browser: Browser, path: string, email: string, action: string) {
+  const res = await browser.send(path);
+  expect(res.status).toBe(200);
+  const html = await res.text();
+  const body = formBody(html);
+  body.set("email", email);
+  body.set("cf-turnstile-response", solvedToken(action));
+  return { action: readAttribute(findElement(html, "form"), "action").replaceAll("&amp;", "&"), body };
+}
+
+async function signOut(browser: Browser): Promise<void> {
+  expect((await browser.submit("/signout", await browser.openForm("/signout"))).status).toBe(303);
+}
+
+function codeRedirectOf(res: Response) {
+  const location = new URL(res.headers.get("location") ?? "", "https://location.invalid");
+  return { status: res.status, target: `${location.origin}${location.pathname}`, params: [...location.searchParams.keys()] };
+}
+
+describe("the sign-in and sign-up pages for a visitor already signed in", () => {
+  beforeAll(async () => {
+    db = await openBunD1();
+  });
+
+  afterAll(() => db.dispose());
+
+  beforeEach(async () => {
+    await db.reset();
+    await seedAda();
+    stubNetwork();
+  });
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    expect(unexpected).toEqual([]);
+  });
+
+  it.each(ENTRY_PAGES)("forwards a signed-in GET of the %s page carrying a same-origin next to that next", async (_label, page) => {
+    const browser = openBrowser(sqliteEnv());
+    await signIn(browser);
+
+    const res = await browser.send(entryContinuing(page, `${ACCOUNT_HOME}?client=notes`));
+
+    expect(readRedirect(res)).toEqual({ status: 303, origin: "https://location.invalid", pathname: ACCOUNT_HOME, query: { client: "notes" } });
+  });
+
+  it.each(
+    ENTRY_PAGES.flatMap(([label, page]) =>
+      [
+        ["no next", page],
+        ["a next on another origin", entryContinuing(page, "https://evil.example/account")],
+        ["a scheme-relative next", entryContinuing(page, "//evil.example/account")],
+        ["the sign-in page as next", entryContinuing(page, entryContinuing("/auth/signin", ACCOUNT_HOME))],
+        ["the sign-up page as next", entryContinuing(page, entryContinuing("/auth/signup", ACCOUNT_HOME))],
+      ].map(([asked, path]) => ({ label, asked, path })),
+    ),
+  )("forwards a signed-in GET of the $label page carrying $asked to the account factors page", async ({ path }) => {
+    const browser = openBrowser(sqliteEnv());
+    await signIn(browser);
+
+    const res = await browser.send(path ?? "");
+
+    expect(readRedirect(res)).toEqual({ status: 303, origin: "https://location.invalid", pathname: SETTLED, query: {} });
+  });
+
+  it("continues a signed-in visitor's pending /authorize from the sign-in page to the relying app's callback with a code", async () => {
+    const browser = openBrowser(sqliteEnv());
+    await signIn(browser);
+    const authorize = authorizePath(await registerNotesFor(ADA_ID));
+
+    const forwarded = await browser.send(entryContinuing("/auth/signin", authorize));
+    const toApp = await browser.send(forwarded.headers.get("location") ?? "");
+
+    expect({ status: forwarded.status, location: forwarded.headers.get("location") }).toEqual({ status: 303, location: authorize });
+    expect(codeRedirectOf(toApp)).toEqual({ status: 302, target: CALLBACK, params: ["code", "state", "iss"] });
+  });
+
+  it("continues a signed-in visitor's pending /authorize carrying prompt=create from the sign-up page to the relying app's callback with a code", async () => {
+    const browser = openBrowser(sqliteEnv());
+    await signIn(browser);
+    const authorize = `${authorizePath(await registerNotesFor(ADA_ID))}&prompt=create`;
+
+    const forwarded = await browser.send(entryContinuing("/auth/signup", authorize));
+    const toApp = await browser.send(forwarded.headers.get("location") ?? "");
+
+    expect({ status: forwarded.status, location: forwarded.headers.get("location") }).toEqual({ status: 303, location: authorize });
+    expect(codeRedirectOf(toApp)).toEqual({ status: 302, target: CALLBACK, params: ["code", "state", "iss"] });
+  });
+});
+
+describe("a sign-in or sign-up form left open in a second tab", () => {
+  beforeAll(async () => {
+    db = await openBunD1();
+  });
+
+  afterAll(() => db.dispose());
+
+  beforeEach(async () => {
+    await db.reset();
+    await seedAda();
+    stubNetwork();
+  });
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    expect(unexpected).toEqual([]);
+  });
+
+  it.each(ENTRY_PAGES)(
+    "sends a %s POST from before another tab signed in back to its page keeping next, which forwards there, mailing nothing",
+    async (_label, page, action) => {
+      const browser = openBrowser(sqliteEnv());
+      const stale = await openEntryForm(browser, entryContinuing(page, ACCOUNT_HOME), GRACE_EMAIL, action);
+      await signIn(browser);
+      const [mailed, verified] = [sent.length, siteverified.length];
+
+      const res = await browser.submit(stale.action, stale.body);
+      const forwarded = await browser.send(res.headers.get("location") ?? "");
+
+      expect(readRedirect(res)).toEqual({ status: 303, origin: "https://location.invalid", pathname: page, query: { next: ACCOUNT_HOME } });
+      expect(readRedirect(forwarded)).toEqual({ status: 303, origin: "https://location.invalid", pathname: ACCOUNT_HOME, query: {} });
+      expect({ mailed: sent.length, verified: siteverified.length }).toEqual({ mailed, verified });
+      expect(await db.rows("SELECT email FROM auth_users")).toEqual([{ email: ADA_EMAIL }]);
+    },
+  );
+
+  it("sends a sign-up POST from before another tab signed in back to the sign-up page, which continues its prompt=create /authorize to the relying app", async () => {
+    const browser = openBrowser(sqliteEnv());
+    const authorize = `${authorizePath(await registerNotesFor(ADA_ID))}&prompt=create`;
+    const stale = await openEntryForm(browser, entryContinuing("/auth/signup", authorize), GRACE_EMAIL, "auth-signup");
+    await signIn(browser);
+
+    const res = await browser.submit(stale.action, stale.body);
+    const forwarded = await browser.send(res.headers.get("location") ?? "");
+    const toApp = await browser.send(forwarded.headers.get("location") ?? "");
+
+    expect(readRedirect(res)).toEqual({ status: 303, origin: "https://location.invalid", pathname: "/auth/signup", query: { next: authorize } });
+    expect({ status: forwarded.status, location: forwarded.headers.get("location") }).toEqual({ status: 303, location: authorize });
+    expect(codeRedirectOf(toApp)).toEqual({ status: 302, target: CALLBACK, params: ["code", "state", "iss"] });
+  });
+
+  it.each(ENTRY_PAGES)(
+    "sends a %s POST from before another tab signed in and out back to its page keeping next, which renders a fresh form",
+    async (_label, page, action) => {
+      const browser = openBrowser(sqliteEnv());
+      const stale = await openEntryForm(browser, entryContinuing(page, ACCOUNT_HOME), ADA_EMAIL, action);
+      await signIn(browser);
+      await signOut(browser);
+      const [mailed, verified] = [sent.length, siteverified.length];
+
+      const res = await browser.submit(stale.action, stale.body);
+      const fresh = await browser.send(res.headers.get("location") ?? "");
+
+      expect(readRedirect(res)).toEqual({ status: 303, origin: "https://location.invalid", pathname: page, query: { next: ACCOUNT_HOME } });
+      expect(fresh.status).toBe(200);
+      const html = await fresh.text();
+      expect(readAttribute(findElement(html, "form"), "action")).toBe(`${page}?next=%2Faccount`);
+      expect(formBody(html).get("_csrf")).not.toBe(stale.body.get("_csrf"));
+      expect({ mailed: sent.length, verified: siteverified.length }).toEqual({ mailed, verified });
+      expect(await isSignedIn(browser)).toBe(false);
+    },
+  );
+
+  const STALE_REFUSALS = [
+    ["carrying no CSRF token", (body: URLSearchParams) => body.delete("_csrf"), {}],
+    ["carrying a CSRF token this host never minted", (body: URLSearchParams) => body.set("_csrf", "forged-token"), {}],
+    ...CROSS_ORIGIN.map(([label, origin]) => [label, () => undefined, origin] as const),
+  ] as const;
+
+  it.each(
+    ENTRY_PAGES.flatMap(([label, page, action]) =>
+      STALE_REFUSALS.map(([refusal, alter, origin]) => ({ label, page, action, refusal, alter, origin })),
+    ),
+  )("still refuses a $label POST from before another tab signed in $refusal with 403, mailing nothing", async ({ page, action, alter, origin }) => {
+    const browser = openBrowser(sqliteEnv());
+    const stale = await openEntryForm(browser, entryContinuing(page, ACCOUNT_HOME), GRACE_EMAIL, action);
+    await signIn(browser);
+    alter(stale.body);
+    const [mailed, verified] = [sent.length, siteverified.length];
+
+    const res = await browser.submit(stale.action, stale.body, origin);
+
+    expect(res.status).toBe(403);
+    expect(await res.text()).toBe("Forbidden");
+    expect({ mailed: sent.length, verified: siteverified.length }).toEqual({ mailed, verified });
+    expect(await db.rows("SELECT email FROM auth_users")).toEqual([{ email: ADA_EMAIL }]);
+  });
+});
+
+function sessionStoreDown(): AppEnv {
+  const DB = createFakeAuthD1([], { failOn: (sql) => (sql.includes("auth_sessions") ? new Error("D1 is unreachable") : null) });
+  return { ...sqliteEnv(), DB } as unknown as AppEnv;
+}
+
+describe("the auth pages while the session store is down", () => {
+  beforeAll(async () => {
+    db = await openBunD1();
+  });
+
+  afterAll(() => db.dispose());
+
+  beforeEach(async () => {
+    await db.reset();
+    await seedAda();
+    stubNetwork();
+  });
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    expect(unexpected).toEqual([]);
+  });
+
+  it.each([["/auth/signin"], ["/auth/signup"], ["/auth/signout"]])(
+    "answers a signed-in GET %s with 503 under the CSP and frame denial while the session store is down",
+    async (path) => {
+      const signedIn = openBrowser(sqliteEnv());
+      await signIn(signedIn);
+
+      const res = await openBrowser(sessionStoreDown(), app, signedIn.jar).send(path);
+
+      expect(res.status).toBe(503);
+      expect(await res.text()).toBe("Service Unavailable");
+      const { cacheControl: _pageOnly, ...appWide } = EXPECTED_HEADERS;
+      const { cacheControl: _unset, ...answered } = securityHeadersOf(res);
+      expect(answered).toEqual(appWide);
+    },
+  );
+
+  it("serves the sign-in form to an anonymous GET /auth/signin while the session store is down", async () => {
+    const res = await openBrowser(sessionStoreDown()).send("/auth/signin");
+
+    expect(res.status).toBe(200);
+    expect(readAttribute(await res.text(), "action", 'data-slot="form"')).toBe("/auth/signin");
   });
 });
