@@ -112,10 +112,6 @@ test("signs out of the relying fixture and auth-forge at once with script off, t
   page,
   browserName,
 }) => {
-  test.skip(
-    browserName === "webkit",
-    "chore-261212-101: Playwright 1.65's WebKit closes the context when auth-forge's POST /signout answers 303 to the fixture, another site that sent COOP same-origin (https://github.com/microsoft/playwright/issues/44254)",
-  );
   await serveTurnstileStandIn(context);
   await signInThroughFixture(page, journeyAddress(browserName, "leaver"));
   // The sessions carry over, so only the sign-out runs with script off; the sign-in needs it for Turnstile.

@@ -5,10 +5,10 @@
     "": {
       "name": "auth-forge",
       "dependencies": {
-        "@y-core/forge": "https://pkg-forge.ysite.workers.dev/v0.8.4/y-core-forge-0.8.4.tgz",
+        "@y-core/forge": "https://pkg-forge.ysite.workers.dev/v0.8.6/y-core-forge-0.8.6.tgz",
       },
       "devDependencies": {
-        "@playwright/test": "1.65.1",
+        "@playwright/test": "1.66.1",
         "@socketsecurity/bun-security-scanner": "^1.1.3",
         "@tailwindcss/cli": "^4.3.5",
         "esbuild": "^0.28.2",
@@ -236,7 +236,7 @@
 
     "@parcel/watcher-win32-x64": ["@parcel/watcher-win32-x64@2.6.0", "", { "os": "win32", "cpu": "x64" }, "sha512-cA+/pXV2YkfxlIcXOQ5fSWqAzzPyD78/x5qbK/I0vUkrlYHA8TIz+MXjAbGouguKVSI4bOmkTSJ1/poVSsgt+A=="],
 
-    "@playwright/test": ["@playwright/test@1.65.1", "", { "dependencies": { "playwright": "1.65.1" }, "bin": { "playwright": "cli.js" } }, "sha512-y+NCIRm2LvY4slUVWvGh1nujJ8RF/hEisIsq2mtUPgdQC4L701bq5hZGMhrpeXjACvwvO9tj5dJqhvM6TP9lbw=="],
+    "@playwright/test": ["@playwright/test@1.66.1", "", { "dependencies": { "playwright": "1.66.1" }, "bin": { "playwright": "cli.js" } }, "sha512-JDVkFvGJAOGyod8pCw6ts/Xz/IWaL0zo9VFLMRwZhrHocq2jEohmLJo1urZBTISHj2OGodaJX9y+O5Jpi85TgA=="],
 
     "@poppinss/colors": ["@poppinss/colors@4.1.6", "", { "dependencies": { "kleur": "^4.1.5" } }, "sha512-H9xkIdFswbS8n1d6vmRd8+c10t2Qe+rZITbbDHHkQixH5+2x1FDGmi/0K+WgWiqQFKPSlIYB7jlH6Kpfn6Fleg=="],
 
@@ -296,7 +296,7 @@
 
     "@types/yargs-parser": ["@types/yargs-parser@21.0.3", "", {}, "sha512-I4q9QU9MQv4oEOz4tAHJtNz1cwuLxn2F3xcc2iV5WdqLPpUnj30aUuxt1mAxYTG+oe8CZMV/+6rU4S4gRDzqtQ=="],
 
-    "@y-core/forge": ["@y-core/forge@https://pkg-forge.ysite.workers.dev/v0.8.4/y-core-forge-0.8.4.tgz", { "dependencies": { "@remix-run/fetch-router": "^1.0.0", "@remix-run/headers": "^1.1.0", "@remix-run/route-pattern": "^1.0.0", "@remix-run/session": "^1.0.1", "htmx.org": "^4.0.0", "valibot": "^1.5.0" }, "peerDependencies": { "@codemirror/commands": "^6.11.0", "@codemirror/lang-markdown": "^6.5.0", "@codemirror/language": "^6.12.0", "@codemirror/state": "^6.7.0", "@codemirror/view": "^6.43.0", "@playwright/test": ">=1.65.0", "@tailwindcss/cli": ">=4.0.0", "esbuild": ">=0.20.0", "harfbuzzjs": ">=1.6.0", "sharp": "^0.35.5", "tailwindcss": ">=4.0.0", "wrangler": ">=4.164.0" }, "optionalPeers": ["@codemirror/commands", "@codemirror/lang-markdown", "@codemirror/language", "@codemirror/state", "@codemirror/view", "@playwright/test", "@tailwindcss/cli", "esbuild", "harfbuzzjs", "sharp", "tailwindcss", "wrangler"], "bin": { "forge": "./src/tooling/root/bin.ts", "warden": "./warden/src/bin.ts" } }, "sha512-SCZmo0qDQqSmyIndS5CzViD+lYYZ/+eVoq2RyTCzInNiM7/De1g/iHh8Skbus7ZB7Yv/qGM0owznjdiLclbPjA=="],
+    "@y-core/forge": ["@y-core/forge@https://pkg-forge.ysite.workers.dev/v0.8.6/y-core-forge-0.8.6.tgz", { "dependencies": { "@remix-run/fetch-router": "^1.0.0", "@remix-run/headers": "^1.1.0", "@remix-run/route-pattern": "^1.0.0", "@remix-run/session": "^1.0.1", "htmx.org": "^4.0.0", "valibot": "^1.5.0" }, "peerDependencies": { "@codemirror/commands": "^6.11.0", "@codemirror/lang-markdown": "^6.5.0", "@codemirror/language": "^6.12.0", "@codemirror/state": "^6.7.0", "@codemirror/view": "^6.43.0", "@playwright/test": ">=1.66.0", "@tailwindcss/cli": ">=4.0.0", "esbuild": ">=0.20.0", "harfbuzzjs": ">=1.6.0", "sharp": "^0.35.5", "tailwindcss": ">=4.0.0", "wrangler": ">=4.164.0" }, "optionalPeers": ["@codemirror/commands", "@codemirror/lang-markdown", "@codemirror/language", "@codemirror/state", "@codemirror/view", "@playwright/test", "@tailwindcss/cli", "esbuild", "harfbuzzjs", "sharp", "tailwindcss", "wrangler"], "bin": { "forge": "./src/tooling/root/bin.ts", "warden": "./warden/src/bin.ts" } }, "sha512-ppWGPS6bxg4NBH+UN07I5mB693jjI56I17pCSjmPvge0fm4KTHyCEC0K/6Sl62ru0Giw0mKag5x6cXxT+yNtWg=="],
 
     "abort-controller": ["abort-controller@3.0.0", "", { "dependencies": { "event-target-shim": "^5.0.0" } }, "sha512-h8lQ8tacZYnR3vNQTgibj+tODHI5/+l06Au2Pcriv/Gmet0eaj4TwWH41sO9wnHDiQsEj19q0drzdWdeAHtweg=="],
 
@@ -432,9 +432,9 @@
 
     "picomatch": ["picomatch@4.0.7", "", {}, "sha512-qcJu88Q2IWqJsDD529JKMdwGm/dvInW4HvQnRwiH9JtihJvzGOscDtHE3x1pBKeUOTysQ8kVmLnJ2kJu7yhcGA=="],
 
-    "playwright": ["playwright@1.65.1", "", { "dependencies": { "playwright-core": "1.65.1" }, "bin": { "playwright": "cli.js" } }, "sha512-vJ1FuoOrNwOKHUIVEvSt3jT1L+wjjDpwhwIstKtfvTh8XIG4FG4bIFuvNdMxi81LGfAhUgUZleVFaOLY4RIUUw=="],
+    "playwright": ["playwright@1.66.1", "", { "dependencies": { "playwright-core": "1.66.1" }, "bin": { "playwright": "cli.js" } }, "sha512-dc9JMi1mUPTn0lNKkxLZQBFbFV3pU2xJjjCKx6mNi20ipII36WjWGsf+Yh/J7HrL5dxl4QtR3G892K/FLabMPw=="],
 
-    "playwright-core": ["playwright-core@1.65.1", "", { "bin": { "playwright-core": "cli.js" } }, "sha512-hqPpz7blSMPxWVdoeE1yiBSzXsKiVOd2k+kjCvmUywD2GPO2Dd9HfcWnq9NN0GHbNZDFgZ9JfBFr+X5/BLo0qw=="],
+    "playwright-core": ["playwright-core@1.66.1", "", { "bin": { "playwright-core": "cli.js" } }, "sha512-lP5efAl+gYWinAxY57w9Nmrx84KG5xTxwNkMp+wygEFVXHLLjSIoVqRqW0DgJlLcTdr4qOKjyiyMb3tLHxJBAg=="],
 
     "semver": ["semver@7.8.6", "", { "bin": { "semver": "bin/semver.js" } }, "sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw=="],
 

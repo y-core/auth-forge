@@ -57,7 +57,7 @@ throws where it builds a larger one (`SECURITY_HARDENING.md` §9a). The return-t
 the `next` query parameter (the forge auth README, "Guarding a route you wrote yourself"). Of what forge keeps in the session, only the
 pending address varies with the visitor's input, and forge's sign-in schema caps it at 254 characters.
 
-Measured on forge 0.8.4 with the longest input that reaches the host. The address had 254 characters. The `/authorize` URL filled every
+Measured on forge 0.8.6 with the longest input that reaches the host. The address had 254 characters. The `/authorize` URL filled every
 parameter forge caps, with a 2048-character `redirect_uri` and a 512-character `state`. Forge caps neither `next` nor a parameter `/authorize`
 ignores, so an ignored parameter padded the longest URL the journey sends to 16,384 bytes, Cloudflare's URL limit. Each response sets at most
 one cookie, so the largest header is also the largest sum per response:
@@ -69,6 +69,7 @@ one cookie, so the largest header is also the largest sum per response:
 | Emailed code accepted, enrollment owed | 385 bytes |
 | Enrollment begun and confirmed | none written |
 | Step-up with the new authenticator app | 385 bytes |
+| Recovery codes generated and confirmed | none written |
 | Signed-in `/authorize`, answered with a code | none written |
 
 **The seam test that keeps every `Set-Cookie` under 4 KB holds this ruling.** It drives that journey in `tests/seam/auth.test.ts`. If a forge
