@@ -57,6 +57,13 @@ Check the library before you write a cross-cutting helper (`FORGE_CONSUMPTION.md
 Before you change a file, read all of it. Before you change a signature, find every caller with LSP. Before you add a symbol, confirm that no
 equivalent exists.
 
+## Each fact in its one home
+
+What your change teaches lands where `AGENT_GUIDE.md` §8 places it, and nowhere else. Yours in particular:
+
+- **A thrown message names the fix**, because it is the reader's only account of the failure.
+- **Name the prose your change makes stale** in your return, for `cc-doc`.
+
 ## Verification
 
 Before the task goes to review, run `bun run verify:unit` and stream its output to a file. Then report `task check: verify --tier unit green`
@@ -93,11 +100,14 @@ Update the ledger once the task check is green (`AGENT_WORKFLOW.md` §5).
 ## Changed public signatures
 - <verbatim signature, or "none">
 
-## New barrel exports
-- <symbol> → <barrel path>, or "none"
+## New modules
+- <path> → <layer>, imported by its own path and never through a barrel, or "none"
 
 ## Verification
 <"task check: verify --tier unit green" — or cc-tester's verdict, verbatim>
+
+## Prose made stale
+- <doc §n or README> — now held by <test or rule id>, or "none"
 
 ## Deviations and deferrals
 - <plan step not done, and why>

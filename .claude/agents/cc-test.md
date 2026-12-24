@@ -37,8 +37,8 @@ have not read**; if nothing governs, follow the neighboring tests. The gate hold
 - **The deletion check** (`TESTING.md` §3): would the test still pass with the mechanism it names removed? Then it is not a test yet. **The
   copied-literal check**: would one rename applied to the test and its source together turn anything red? If not, it pins agreement, not
   behavior.
-- **A claim deleted from a comment lands here** (`CODE_RULES.md` §5e, `TESTING.md` §3f): read the diff for removed prose that asserted behavior,
-  and pin it in the same change unless a test already does.
+- **A test is the home of behavior** (`AGENT_GUIDE.md` §8). Where a doc, README or comment in scope states behavior no test asserts, add the
+  test and flag the prose for deletion. Pin a claim the diff deletes from prose unless a test already does (`CODE_RULES.md` §5e).
 - **The test name is the documentation** (`CODE_RULES.md` §5d): no Arrange/Act/Assert narration, no suite banner; a malformed fixture may carry one
   line saying what makes it malformed.
 
@@ -87,6 +87,9 @@ Update the ledger once the task check is green. Your evidence is the check and t
 
 ## Coverage gaps left
 - <what is uncovered, and why>
+
+## Prose to delete
+- <doc §n, README or comment> — now asserted by <test file> › <test name>
 
 ## Implementation defects found
 - <path:line> — <defect> (route to cc-dev; not fixed here)

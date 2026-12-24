@@ -1,3 +1,5 @@
+import { fileURLToPath } from "node:url";
+
 import { defineConfig } from "@playwright/test";
 import {
   createChromiumProject,
@@ -13,17 +15,22 @@ import { AUTH_ORIGIN, DEV_REGISTRY, RELYING_DIR, RELYING_ORIGIN } from "./tests/
 
 const { maxClients } = readPlaywrightServers(process.env);
 
-const { command, ignoreHTTPSErrors } = readTestServer();
+const ROOT = fileURLToPath(new URL(".", import.meta.url));
 const ORIGIN_SPEC = "origin.browser.ts";
 
-function serveOn(origin: string): string {
-  return `${command} --origin ${origin} --port ${new URL(origin).port}`;
+// Both servers run the root install's `forge` (`docs/AUTH_HOST.md` §10).
+function serveOn(origin: string) {
+  return readTestServer(ROOT, { origin, port: Number(new URL(origin).port) });
 }
 
-// Auth-forge first: the relying fixture's `AUTH` binding finds it over wrangler's dev registry, and two wranglers booting at once collide.
+const auth = serveOn(AUTH_ORIGIN);
+const relying = serveOn(RELYING_ORIGIN);
+const { ignoreHTTPSErrors, reuseExistingServer } = auth;
+
+// Auth-forge first (`docs/INTEGRATION.md` §4).
 const local = enableLocalOrigins(process.env, [
-  { origin: AUTH_ORIGIN, command: `bun run build:assets && ${serveOn(AUTH_ORIGIN)}` },
-  { origin: RELYING_ORIGIN, command: `${serveOn(RELYING_ORIGIN)} --secrets secrets.ts`, cwd: RELYING_DIR },
+  { origin: AUTH_ORIGIN, command: `bun run build:assets && ${auth.command}`, cwd: ROOT },
+  { origin: RELYING_ORIGIN, command: `${relying.command} --secrets secrets.ts`, cwd: RELYING_DIR },
 ]);
 
 const SITE_USE = { baseURL: AUTH_ORIGIN, ignoreHTTPSErrors, serviceWorkers: "block" as const };
@@ -56,8 +63,7 @@ export default defineConfig({
           ...server,
           env: { WRANGLER_REGISTRY_PATH: DEV_REGISTRY },
           stdout: "pipe" as const,
-          // `build:assets` runs Tailwind at boot, so a reused server serves the CSS the source had when it started.
-          reuseExistingServer: false,
+          reuseExistingServer,
           timeout: 120_000,
         })),
       }),

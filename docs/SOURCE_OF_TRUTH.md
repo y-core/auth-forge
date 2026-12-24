@@ -1,26 +1,12 @@
 ---
 title: Source of truth
 description: "The register of which file owns each fact about this Worker, so prose in docs/ or CLAUDE.md cites the file and restates none of it."
+defers:
+  - node_modules/@y-core/forge/warden/canon/shared/AGENT_GUIDE.md
+  - node_modules/@y-core/forge/warden/canon/apps/FORGE_CONSUMPTION.md
 ---
 
 # Source of truth
-
-> The register of _fact owned_ against _file that owns it_ for this Worker. A file named here is authoritative over any prose about the same fact
-> in `docs/` or `CLAUDE.md`, and a document that contradicts it is wrong by default. The register carries no rules of its own.
->
-> Reader: a developer or agent who is about to state a binding, a limit, a route or a flow in prose, and needs the file to cite instead.
->
-> Defers to: `AGENT_GUIDE.md` §8 for what the register is and what makes a good row; `FORGE_CONSUMPTION.md` §3c for where a change to a
-> forge-owned fact goes.
-
----
-
-## 0. Quick Reference
-
-- §1 Facts this repository owns: each fact this Worker decides, and the one file that decides it
-- §2 Facts forge owns for this host: the auth protocol and its tables, owned by the installed library
-
----
 
 ## 1. Facts this repository owns
 
@@ -49,8 +35,6 @@ description: "The register of which file owns each fact about this Worker, so pr
 | The session storage, which rate-limit binding covers each guard group and why, the CSP `form-action` posture, first administrator, logging, the dev mailbox, purge, hostname and RP ID this host chose | `docs/AUTH_HOST.md` |
 | What a relying app binds and names in each environment to sign in through this host, where it registers, and how it runs beside this host | `docs/INTEGRATION.md` |
 
----
-
 ## 2. Facts forge owns for this host
 
 | Fact owned | File that owns it |
@@ -62,4 +46,4 @@ description: "The register of which file owns each fact about this Worker, so pr
 | The glyph names the auth views draw, and so the names the sprite covers | `@y-core/forge/auth/web` (`AuthIconName`) |
 | The auth tables and the issuer tables | `@y-core/forge/auth/schema.sql`, `@y-core/forge/auth/issuer/schema.sql` |
 
-These facts are edited in forge's source, `/src/forge/src/auth`, and never in this repository.
+These facts are edited in forge's source, `/src/forge/src/auth`, and never in this repository (`FORGE_CONSUMPTION.md` §3a).

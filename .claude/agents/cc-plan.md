@@ -44,8 +44,9 @@ A probe that grows into the feature is the uncertainty, and belongs in the plan.
   §2c); a service takes validated domain objects (§3a).
 - Never plan a local reimplementation of a library capability or a local variant of a security control (`FORGE_CONSUMPTION.md` §3d).
 - Never plan a deprecation shim or backward-compatible path — pre-1.0, a breaking change is made outright.
-- Never plan a comment, a TSDoc block or an "explanatory note": reasoning lives in `## Context`, a behavioral claim in a test (`CODE_RULES.md`
-  §5c, §5e). A step that deletes a claim names the test that receives it.
+- **Place each new fact in its one home** (`AGENT_GUIDE.md` §8), and name the test or register rule, with its detector, that will hold it.
+- **Never plan prose that restates code**: no comment, explanatory note or doc paragraph describing behavior. Reasoning lives in
+  `## Context`. A step that deletes a claim names the test that receives it (`CODE_RULES.md` §5e).
 - **Plan what was asked, at its size.** An improvement you noticed goes to `## Open questions`, a concern about the request to `## Context` with
   the assumption you proceed under, and a part you cannot plan is named (`AGENT_WORKFLOW.md` §1a).
 - Plan the tests with the implementation, as a section `cc-test` can act on.
@@ -113,9 +114,10 @@ What cc-test must verify: happy path, every failure case, and both directions
 of any security-sensitive guard.
 
 ## Gate obligations
-What the change newly comes under: a co-located test per new source file, a
-barrel entry per new public symbol, and the document rules for every section
-the plan adds. Name them; the task check is what closes them.
+What the change newly comes under: a co-located test per new source file, an
+import of each new symbol from the file that declares it, never a barrel
+(`APP_ARCHITECTURE.md` §2e), and the test or register rule that holds each new
+fact. Name them; the task check is what closes them.
 
 ## Open questions
 Anything you could not resolve — state the options and your recommendation.

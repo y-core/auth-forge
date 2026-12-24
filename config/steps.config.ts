@@ -22,7 +22,9 @@ export const stepsConfig = defineStepsConfig({
         // Pinned rather than left at `process.cwd()`, so every row addresses this repository whatever
         // directory the gate was started from.
         root: ROOT,
-        sources: ["src/", "tests/", "config/", "playwright.config.ts"],
+        // No `playwright.config.ts`, so lint, lint:types and format skip it: `validate-app-barrels` refuses a
+        // file entry (`docs/AUTH_HOST.md` §10).
+        sources: ["src/", "tests/", "config/"],
         // `tests/workerd/` and `tests/browser/` are absent by design: each of their specs starts a real
         // process, so they belong to the `scheduled` tier's `test:workerd` and `test:browser` rows instead.
         testSets: [

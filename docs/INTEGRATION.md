@@ -1,43 +1,21 @@
 ---
 title: Integrating a relying app
-description: "The values an app delegates sign-in to auth-forge with: its service and issuer per environment, its registration, grants and the side-by-side run."
+description: "What a relying app binds, names, registers and runs to sign its visitors in through auth-forge, in each of its environments."
+defers:
+  - node_modules/@y-core/forge/src/auth/relying/README.md
+  - node_modules/@y-core/forge/docs/AUTH_MOUNTING.md
+  - node_modules/@y-core/forge/docs/AUTH_CENTRAL.md
+  - docs/AUTH_HOST.md
+  - node_modules/@y-core/forge/warden/canon/shared/AGENT_GUIDE.md
 ---
 
 # Integrating a relying app
-
-> Owns the values a relying app binds and names to sign its visitors in here, for each of its environments (§1), where it registers as a client
-> (§2) and is granted access (§3), the commands, order and ports both Workers run on side by side (§4), and the cases that prove what a
-> withdrawn client or grant answers (§6). §5 points to the dev mailbox, which [`AUTH_HOST.md`][ah-5] §5 owns. The kit, the `forge auth` verbs
-> and this host's rulings are owned elsewhere, and this document restates none of them. Starter, at `/src/starter`, is the worked example of
-> the `env.dev` and `env.test` values: its `wrangler.jsonc` and its `tests/integration/auth/README.md`.
->
-> Reader: a developer of an app who delegates sign-in to auth-forge and needs the values to bind and the place to register.
->
-> Defers to: the forge relying README, `node_modules/@y-core/forge/src/auth/relying/README.md`, for the kit; `AUTH_MOUNTING.md` §9 for the
-> mount, registration and the local run, and `AUTH_MOUNTING.md` §9c for the `forge auth` verbs; `AUTH_CENTRAL.md` §2b and §6 for access
-> policies and failing closed; [`AUTH_HOST.md`][ah-4] §4, [`AUTH_HOST.md`][ah-5] §5, [`AUTH_HOST.md`][ah-7] §7
-> and [`AUTH_HOST.md`][ah-9] §9 for this host's rulings; `AGENT_GUIDE.md` §8a for the normative words.
-
----
-
-## 0. Quick Reference
-
-- §1 Service and issuer for each environment: what a relying app's `AUTH` binding and `AUTH_ISSUER` name in production, `env.dev` and
-  `env.test`
-- §2 Registering an app as a client: where `forge auth client add` runs, and where its flags are set out
-- §3 Granting access through the admin pages: the page where an administrator grants access, and the page where a grant changes
-- §4 Running both Workers side by side: which Worker starts first, the command that serves each auth-forge profile, and the ports a test run
-  shares
-- §5 Reading mailed codes from the dev mailbox: the ruling that owns the mailbox
-- §6 What a disabled client or revoked grant answers: the status the app's next request gets, and the case that proves each
-
----
 
 ## 1. Service and issuer for each environment
 
 **A relying app binds `AUTH` to the `AuthBackChannel` entrypoint of the auth-forge Worker its environment is served beside, and names that
 Worker's origin as `AUTH_ISSUER`.** `wrangler.jsonc` owns each Worker name, and `src/worker.ts` owns the entrypoint's export name. How the binding
-is declared and typed is `AUTH_MOUNTING.md` §9b and §9d.
+is declared and typed is the forge relying README's, "Getting started" (`AUTH_MOUNTING.md` §9b).
 
 | Relying app's environment | `service` | `entrypoint` | `AUTH_ISSUER` |
 | --- | --- | --- | --- |
@@ -45,13 +23,16 @@ is declared and typed is `AUTH_MOUNTING.md` §9b and §9d.
 | `env.dev` | `auth-forge-dev` | `AuthBackChannel` | The `--origin` that §4's dev command passes |
 | `env.test` | `auth-forge-test` | `AuthBackChannel` | `https://auth.localhost:8790`, the origin §4's test command serves |
 
-**`AUTH_ISSUER` is the origin auth-forge sends as `iss`** ([`AUTH_HOST.md`][ah-7] §7). A workerd spec of the app's own sets it as
-`AUTH_MOUNTING.md` §9d shows.
+**`AUTH_ISSUER` is the origin auth-forge sends as `iss`** ([`AUTH_HOST.md`][ah-7] §7). A workerd spec of the app's own serves auth-forge beside
+it and binds its client as the forge testing README shows, in "Registering a client in a workerd spec".
+
+**Starter, at `/src/starter`, is the worked example of the `env.dev` and `env.test` values**: its `wrangler.jsonc` and its
+`tests/integration/auth/README.md`.
 
 ## 2. Registering an app as a client
 
 **Register the app with `forge auth client add`, run from `/src/auth-forge`.** The values to configure, the flags for each environment, the URIs
-and the access policy are `AUTH_MOUNTING.md` §9c's, together with the `forge auth` README that section links. `tests/browser/global.setup.ts`
+and the access policy are the `forge auth` README's, which `AUTH_MOUNTING.md` §9c links. `tests/browser/global.setup.ts`
 registers the relying fixture for a test run.
 
 ## 3. Granting access through the admin pages
@@ -62,9 +43,10 @@ registers the relying fixture for a test run.
 
 ## 4. Running both Workers side by side
 
-**Start auth-forge first, from `/src/auth-forge`, then the app** (`AUTH_MOUNTING.md` §9d). Each command below builds the assets first, because
-the `dev` script runs `build:assets` before `forge cf dev`. Without `--port` and `--origin`, `forge cf dev` serves the profile's default origin,
-or the one the uncommitted `.forge/settings.json` names.
+**Start auth-forge first, from `/src/auth-forge`, then the app, each as a process of its own** (`AUTH_MOUNTING.md` §9d for the separate
+processes). The app's `AUTH` binding finds auth-forge over wrangler's dev registry, and two wranglers booting at once collide. Each command
+below builds the assets first, because the `dev` script runs `build:assets` before `forge cf dev`. Without `--port` and `--origin`, `forge cf dev` serves the
+profile's default origin, or the one the uncommitted `.forge/settings.json` names.
 
 **Serve auth-forge's dev profile with `bun run dev -- --port <port> --origin https://auth.localhost:<port>`.** That origin is the issuer of the
 app's `env.dev`. Starter's committed `env.dev` names one.

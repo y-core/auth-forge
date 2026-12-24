@@ -9,7 +9,7 @@ managing clients and grants.
 
 The rules are the governing documents: the canon, which ships in the installed package under `warden/canon/` (`warden/CATALOGUE.md` lists it),
 and this repository's own in `docs/`. Cite the canon by document and section (`AGENT_GUIDE.md` §1). A ruling of this repository's own goes in
-`docs/`.
+`docs/`. Put each fact in its one home (`AGENT_GUIDE.md` §8).
 
 Agents are `cc-plan` → `cc-dev` → `cc-test`, with `cc-doc`, `cc-prereview`, `cc-tester` and `cc-reviewer`. A task moved to review ends with the
 `handoff` skill, which records its scope, `uncommitted` or `HEAD~<n>..HEAD`, and dispatches `cc-reviewer` to review it in place. On a clean verdict
@@ -33,7 +33,7 @@ verdict block named, the reviewed but uncommitted task awaiting approval, and th
 | Browser spec | one spec, one engine | Only where a UI change needs confirming (`TESTING.md` §6e) |
 
 These commands are not findable from `package.json`: `bun run verify --only <step>` runs one step, and `bun run verify --list` prints a
-tier's steps. The steps live in ``config/steps.config.ts``. `verify:scheduled` belongs to the release command and the daily cron
+tier's steps. The steps live in `config/steps.config.ts`. `verify:scheduled` belongs to the release command and the daily cron
 (`TESTING.md` §6e). Agents run it only through a release the user asked for.
 
 `bun run verify --json` prints only the failures, each as `{ step, rule, file, line, message }`. `warden check --diff HEAD`
@@ -43,17 +43,19 @@ Code Mode is a user-level opt-in: `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1` in the 
 later in an interactive session. The agents that edit list `REPL`. `cc-prereview`, `cc-reviewer` and `cc-tester` do not list it, so their
 read-only guarantee holds.
 
-Use `oxlint` (not `eslint`), `bun fmt` (not `prettier` or `oxfmt`), `bun check` (not `tsc`), and the hand-written types stub (not a runtime-specific
-type package).
+Use `bun lint` (not `oxlint` or `eslint`), `bun fmt` (not `prettier` or `oxfmt`), `bun check` (not `tsc`), and the hand-written types stub (not
+a runtime-specific type package).
 
 `bun run dev` builds assets and starts `forge cf dev`; `bun run build:assets` is the production asset build.
 
 ## Gotchas
 
-- **`bun i` restores the released forge, which has no `auth/issuer` or `auth/relying`.** Run `bun run dev:forge` after every `bun i` and every
-  edit in `/src/forge`, before any check; until then every import of those subpaths fails to resolve.
+- **`bun run dev:forge` replaces the installed forge with the `/src/forge` checkout.** Run it only to adopt unreleased forge, and again after each
+  edit there. `bun i` restores the released forge from `package.json`, and undoes it.
+- **devctl routes by the top-level `dev` block of `wrangler.jsonc`**, not `env.dev` (the forge cf README, "Setting the dev address in the
+  wrangler `dev` block").
 - **The protocol is forge's, not this repository's.** A change to a sign-in flow, the code+PKCE exchange, the back channel or the relying side
-  goes to `/src/forge/src/auth`, filed in the forge ledger (`FORGE_CONSUMPTION.md` §3c). Here is composition only.
+  goes to `/src/forge/src/auth`, filed in the forge ledger (`FORGE_CONSUMPTION.md` §3a). Here is composition only.
 - **The `AuthBackChannel` entrypoint has no `fetch` member** and exposes exactly the back-channel methods; HTTP goes through the default export.
 - **`forge cf gen env` types a service binding as `Fetcher`.** A relying app's `AUTH` binding is overridden to `AuthBackChannelBinding` in its `Env`.
 - **A passkey's RP ID is permanent.** It is `auth-forge.com`, pinned in the strict `#app/relax` wiring (`docs/AUTH_HOST.md` §7); changing it
@@ -64,20 +66,19 @@ type package).
 
 ## Where new code goes
 
-Put code in the layer its concern belongs to, and never duplicate a capability the shared library already provides. **One composition root:** `src/worker.ts` exports the HTTP app as its
-default `fetch`, the `AuthBackChannel` entrypoint and `scheduled` (`APP_ARCHITECTURE.md` §1a); the auth host is forge's `registerAuth`,
-`registerAuthIssuer` and their admin routes, mounted in `src/auth/app/auth.ts`. Local rulings — session storage, limits, CSP, first admin — live
-in `docs/AUTH_HOST.md` —
-the composition root, the entry split, and anything about this application's shape a placement decision turns on.
+Put code in the layer its concern belongs to, and never duplicate a capability the shared library already provides. **One composition root:**
+`src/worker.ts` exports the HTTP app as its default `fetch`, the `AuthBackChannel` entrypoint and `scheduled` (`APP_ARCHITECTURE.md` §1); the
+auth host is forge's `registerAuth`, `registerAuthIssuer` and their admin routes, mounted in `src/auth/app/auth.ts`. This host's local rulings
+live in `docs/AUTH_HOST.md`.
 
 | Adding… | Goes to | Recipe |
 | --- | --- | --- |
 | global middleware or a guard group | `src/app/middleware.ts`, in the boundaries order — never inline in a controller | `BOUNDARIES.md` §2a, §2b |
-| a back-channel method | upstream in `/src/forge/src/auth/issuer`: `AuthBackChannel` in `src/worker.ts` is forge's `createAuthBackChannelEntrypoint` and holds no method of its own | `FORGE_CONSUMPTION.md` §3a, §3c |
-| a mail send or a mail transport | forge's `@y-core/forge/services/mail`, chosen per build in `#app/relax` and wrapped by `createMailAuthNotifier` in `src/auth/app/auth.ts`; nothing is added in `src/notify/services/`, and what forge lacks goes upstream to `/src/forge/src/services/mail` | `FORGE_CONSUMPTION.md` §1a, §3c |
+| a back-channel method | upstream in `/src/forge/src/auth/issuer`: `AuthBackChannel` in `src/worker.ts` is forge's `createAuthBackChannelEntrypoint` and holds no method of its own | `FORGE_CONSUMPTION.md` §3a |
+| a mail send or a mail transport | forge's `@y-core/forge/services/mail`, chosen per build in `#app/relax` and wrapped by `createMailAuthNotifier` in `src/auth/app/auth.ts`; what forge lacks goes upstream to `/src/forge/src/services/mail` | `FORGE_CONSUMPTION.md` §1a, §3a |
 | a fleet-brand page override | `src/brand/views/`, handed to forge through `views` — pure, no fetching | `APP_ARCHITECTURE.md` §2d |
 | a policy value, configured scalar or binding | `src/app/config.ts` read through the validated accessor, and `wrangler.jsonc` | `APP_ARCHITECTURE.md` §3a |
-| a protocol or flow change | upstream in `/src/forge/src/auth`, never a local workaround | `FORGE_CONSUMPTION.md` §3a |
+| a protocol or flow change | upstream in `/src/forge/src/auth`, never a local workaround | `FORGE_CONSUMPTION.md` §3a, §3d |
 | a change to what a relying app does | starter, at `/src/starter`, the reference consumer: filed in starter's own ledger and done in a starter session, never here | `AGENT_WORKFLOW.md` §5 |
 | what auth-forge's specs need from a relying app | `tests/fixtures/relying/`, a test fixture wired with forge's public exports only | `FORGE_CONSUMPTION.md` §2a |
 | a test | `tests/unit/`, `tests/seam/`, `tests/workerd/` or `tests/browser/`, by what the test needs | `TESTING.md` §2a |
