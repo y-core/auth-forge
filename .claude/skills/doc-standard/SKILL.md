@@ -20,7 +20,7 @@ Write documents that humans and agents read the same way, and write as little as
 - **Rewrite**: fix the document, then write the correction log.
 
 Use Write for new content and Rewrite for supplied text unless the user names a mode. The log goes to `tmp/`, never into the repository. Under
-`warden-review`, which cannot write, each finding goes in the `CODE_REVIEW.md` §1b report with its `DOC-` id instead.
+`warden-review`, which writes no log, each finding goes in the `CODE_REVIEW.md` §1b report with its `DOC-` id instead.
 
 ## Place the fact before you write it
 

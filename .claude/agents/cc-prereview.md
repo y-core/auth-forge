@@ -35,8 +35,6 @@ Review in `/src/auth-forge`, the one checkout, as it stands. Follow the preloade
 tree against `HEAD`, untracked files included; for a range, `HEAD~<n>..HEAD`. The skill owns the baseline, the invariants, the severity and the
 citation format. Its Tier-2 sweep is `warden check --diff HEAD`, or `--diff HEAD~<n>` for a range; read each hit against its triage.
 
-**Hold every fact to its one home** (`AGENT_GUIDE.md` §8).
-
 **One complete pass, as the reviewer makes it.** Read the whole scope before you report, report every finding at once, and search the scope for
 each finding's class, so the author fixes every instance in one go (`AGENT_WORKFLOW.md` §5a).
 

@@ -37,7 +37,7 @@
     "verify:unit": "forge verify --tier unit"
   },
   "dependencies": {
-    "@y-core/forge": "https://pkg-forge.ysite.workers.dev/v0.8.7/y-core-forge-0.8.7.tgz"
+    "@y-core/forge": "https://pkg-forge.ysite.workers.dev/v0.8.9/y-core-forge-0.8.9.tgz"
   },
   "devDependencies": {
     "@playwright/test": "1.66.1",
@@ -46,7 +46,7 @@
     "esbuild": "^0.28.2",
     "sharp": "^0.35.5",
     "tailwindcss": "^4.3.5",
-    "wrangler": "^4.164.0"
+    "wrangler": "^4.176.0"
   },
   "overrides": {
     "ws": "^8.20.1"

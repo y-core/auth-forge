@@ -40,8 +40,8 @@ tier's steps. The steps live in `config/steps.config.ts`. `verify:scheduled` bel
 runs the register's review patterns over the uncommitted change and reports each hit with its triage.
 
 Code Mode is a user-level opt-in: `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1` in the `env` of `~/.claude/settings.json`, on Claude Code v2.1.323 or
-later in an interactive session. The agents that edit list `REPL`. `cc-prereview`, `cc-reviewer` and `cc-tester` do not list it, so their
-read-only guarantee holds.
+later in an interactive session. The agents that edit list `REPL`. `cc-prereview`, `cc-reviewer` and `cc-tester` do not list it, and their
+instructions tell them to edit no file. They hold Bash, so nothing refuses a file one of them writes through the shell.
 
 Use `bun lint` (not `oxlint` or `eslint`), `bun fmt` (not `prettier` or `oxfmt`), `bun check` (not `tsc`), and the hand-written types stub (not
 a runtime-specific type package).

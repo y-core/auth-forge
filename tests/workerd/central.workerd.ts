@@ -1,5 +1,3 @@
-import { randomBytes } from "node:crypto";
-
 import { expect, test } from "@playwright/test";
 import type { AuthBackChannelBinding } from "@y-core/forge/auth/relying";
 import { createPkcePair, registerTestAuthClient } from "@y-core/forge/testing/auth-client";
@@ -127,12 +125,12 @@ async function redeemChildOverBinding(account: Client): Promise<Uint8Array> {
   const authorize = new URLSearchParams({
     client_id: clientId,
     redirect_uri: redirectUri,
-    state: randomBytes(16).toString("base64url"),
+    state: crypto.randomUUID(),
     code_challenge: pkce.challenge,
     code_challenge_method: "S256",
   });
   const code = new URL(expectRedirect(await account.send(`/authorize?${authorize.toString()}`), 302)).searchParams.get("code") ?? "";
-  const tokenHash = new Uint8Array(randomBytes(32));
+  const tokenHash = crypto.getRandomValues(new Uint8Array(32));
   const binding = relyingBinding(await served.harness.getWorker(RELYING).getEnv());
   const redeemed = await binding.token({
     clientId,
@@ -414,6 +412,7 @@ test("fails the fixture's deletion pull at the gap auth-forge's tombstone purge 
         failedAt: "gap",
         cursor: cursorBefore,
         oldest: written[1]?.seq,
+        reset: false,
         level: "error",
         prefix: "auth/relying",
         message: "auth relying deletion sync failed",

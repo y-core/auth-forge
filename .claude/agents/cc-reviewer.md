@@ -60,8 +60,6 @@ Follow the preloaded `warden-review` skill: for `uncommitted`, the working tree 
 for `uncommitted` and `warden check --diff HEAD~<n>` for a range. Read each hit against its triage. **Read before you cite**, and cite by document
 and section (`AGENT_GUIDE.md` §1).
 
-**Hold every fact to its one home** (`AGENT_GUIDE.md` §8).
-
 **One complete pass.** Read the whole scope before you report, report every finding in this one verdict, and search the scope for each finding's
 class, filing each instance (`AGENT_WORKFLOW.md` §5a).
 

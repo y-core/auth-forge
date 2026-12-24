@@ -18,13 +18,12 @@ const { maxClients } = readPlaywrightServers(process.env);
 const ROOT = fileURLToPath(new URL(".", import.meta.url));
 const ORIGIN_SPEC = "origin.browser.ts";
 
-// Both servers run the root install's `forge` (`docs/AUTH_HOST.md` §10).
-function serveOn(origin: string) {
-  return readTestServer(ROOT, { origin, port: Number(new URL(origin).port) });
+function serveOn(root: string, origin: string) {
+  return readTestServer(root, { origin, port: Number(new URL(origin).port), forgeRoot: ROOT });
 }
 
-const auth = serveOn(AUTH_ORIGIN);
-const relying = serveOn(RELYING_ORIGIN);
+const auth = serveOn(ROOT, AUTH_ORIGIN);
+const relying = serveOn(RELYING_DIR, RELYING_ORIGIN);
 const { ignoreHTTPSErrors, reuseExistingServer } = auth;
 
 // Auth-forge first (`docs/INTEGRATION.md` §4).

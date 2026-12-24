@@ -5,7 +5,7 @@
 !.codex/config.toml.example
 .claude/scheduled_tasks.lock
 
-.dev.vars
+.dev.vars*
 .env
 .env*
 .forge/

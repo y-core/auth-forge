@@ -8,9 +8,7 @@ import { configStore, resolveCsrfRing } from "./config";
 import { RATELIMITS } from "./env.schema";
 import type { AppCsrfScope, AppEnv, AppLogChannels } from "./types";
 
-const LOG_REDACTION = defineLogRedaction({
-  also: ["name", "phone", "message", "code", "sentto", "recipient", "ipaddress", "clientip", "connectingip", "forwardedfor"],
-});
+const LOG_REDACTION = defineLogRedaction({ also: ["name", "phone", "message", "code", "sentto", "recipient", "connectingip"] });
 
 // Optional, so an absent limiter reaches its group's rate limit and answers 503 there, rather than
 // failing every request's binding check (`WORKERS_PLATFORM.md` §3b).

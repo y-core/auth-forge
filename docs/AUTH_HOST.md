@@ -200,7 +200,7 @@ each guard on each route is [`GUARD_COVERAGE.md`][gc]'s, so this table names thr
 
 | Threat | Control | Evidence |
 | --- | --- | --- |
-| Open redirect | forge's `AUTH_CENTRAL.md` §2 for the `redirect_uri` and §10 for the post-logout URI; forge's `authReturnPath` for the same-origin `?next=` return-to | forge: `/src/forge/src/auth/issuer/front/authorize.test.ts` › `refuses %s without redirecting to it or echoing it`, in the `describe` of the forge case in the input-validation row of [`GUARD_COVERAGE.md`][gc-5] §5. `tests/seam/auth.test.ts` › `auth host security headers` › `refuses GET /signout naming a post-logout URI the client has not registered with 400, keeping form-action 'self'`. forge: `/src/forge/src/auth/web/options.test.ts` › `authReturnPath` › `refuses an off-origin return-to and lands on the settled page instead` |
+| Open redirect | forge's `AUTH_CENTRAL.md` §2 for the `redirect_uri` and `AUTH_CENTRAL.md` §10 for the post-logout URI; forge's `authReturnPath` for the same-origin `?next=` return-to | forge: `/src/forge/src/auth/issuer/front/authorize.test.ts` › `refuses %s without redirecting to it or echoing it`, in the `describe` of the forge case in the input-validation row of [`GUARD_COVERAGE.md`][gc-5] §5. `tests/seam/auth.test.ts` › `auth host security headers` › `refuses GET /signout naming a post-logout URI the client has not registered with 400, keeping form-action 'self'`. forge: `/src/forge/src/auth/web/options.test.ts` › `authReturnPath` › `refuses an off-origin return-to and lands on the settled page instead` |
 | Code interception or replay | forge's `AUTH_CENTRAL.md` §2 | forge: the forge case in the input-validation row of [`GUARD_COVERAGE.md`][gc-5] §5, whose table holds the plain method. forge: `/src/forge/src/auth/issuer/binding/endpoints.test.ts` › `token` › `refuses %s with invalid_grant and burns the code`, whose table holds a wrong verifier. forge: `/src/forge/tests/workerd/auth-issuer-stores.workerd.ts` › `codes` › `a code redeemed twice answers its grant the first time and nothing the second` |
 | Client-secret leakage | forge's `AUTH_CENTRAL.md` §3 | `tests/seam/worker.test.ts` › `AuthBackChannel` › `declares no fetch, so nothing reaches it over HTTP`. forge: `/src/forge/src/auth/clients/secret.test.ts` › `hashClientSecret` › `is the 32-byte SHA-256 the clients table stores`. forge: `/src/forge/tests/workerd/auth-back-channel.workerd.ts` › `client authentication` › `refuses a wrong secret with invalid_client and admits the previous one after a rotation` |
 | `/signout` CSRF | forge's `AUTH_MOUNTING.md` §1 (the `csrf` policy covers the whole mount, and a CSRF-refused sign-out lands on its confirm page) | forge: `/src/forge/src/auth/issuer/front/signout.test.ts` › `/signout — the confirm page` › `posts back to the sign-out path with a token, carrying the app's query`. The CSRF and origin rows of [`GUARD_COVERAGE.md`][gc-5] §5 |
@@ -224,15 +224,6 @@ twice: its slots give the browser set 8788, and `apps-testing-ephemeral-port` gi
 | --- | --- |
 | A port fixed before the run | `enableLocalOrigins` takes each origin with an explicit port. The relying fixture's committed `env.test` names auth-forge's origin, port included, as its `AUTH_ISSUER`, so a port the OS picks at start cannot match it. `tests/browser/origin.browser.ts` fails the run when the two disagree. |
 | A port outside the slots | `.forge/settings.json` is each developer's own and may put the tests profile on a slot, and `forge cf dev` refuses to start the dev and tests profiles on one port. `playwright.config.ts` therefore passes each Worker its own `--port`. |
-
-## 10. Local workarounds for forge gaps
-
-**Each local workaround for a forge gap is a row here, naming the gap it covers and when it is deleted** (`FORGE_CONSUMPTION.md` §3a).
-
-| Workaround | Forge gap | Deleted when |
-| --- | --- | --- |
-| `config/steps.config.ts` leaves `playwright.config.ts` out of `sources`, so `lint`, `lint:types` and `format` do not read it | `validate-app-barrels` refuses a file entry in `sources`, which the preset also hands to the lint and format steps | forge lets a file entry reach the lint and format steps |
-| `playwright.config.ts` reads both servers with `readTestServer` from auth-forge's root, so its checks never read the relying fixture's `wrangler.jsonc` | `readTestServer` runs the `forge` binary of the root whose config it checks, and the fixture has no install | `readTestServer` takes the binary's root apart from the config's |
 
 [gc]: ./GUARD_COVERAGE.md
 [gc-1]: ./GUARD_COVERAGE.md#1-rows-cases-and-suites-in-this-map

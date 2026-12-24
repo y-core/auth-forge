@@ -29,6 +29,7 @@
       "Bash(git -* stash*)",
       "Bash(rm -rf *)",
       "Read(**/.dev.vars)",
+      "Read(**/.dev.vars.*)",
       "Read(**/.forge/secrets/provided.json)",
       "Read(**/.env)",
       "Read(**/.env.*)",
