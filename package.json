@@ -37,7 +37,7 @@
     "verify:unit": "forge verify --tier unit"
   },
   "dependencies": {
-    "@y-core/forge": "https://pkg-forge.ysite.workers.dev/v0.8.9/y-core-forge-0.8.9.tgz"
+    "@y-core/forge": "https://pkg-forge.ysite.workers.dev/v0.8.10/y-core-forge-0.8.10.tgz"
   },
   "devDependencies": {
     "@playwright/test": "1.66.1",

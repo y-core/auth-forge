@@ -664,16 +664,10 @@ async function signIn(browser: Browser): Promise<void> {
   expect((await browser.submit("/auth/enroll/totp/begin", await browser.openForm("/auth/enroll/totp"))).status).toBe(303);
   const enrollPage = await (await browser.send("/auth/enroll/totp")).text();
   const uri = readAttribute(findElement(enrollPage, "a", 'data-ref="totp-open-app"'), "href").replaceAll("&amp;", "&");
-  // One reading for both codes: the enrollment spends the earlier step, so the later one is still unspent for the step-up.
-  const codes = await deriveTotpCodes(uri, Date.now());
+  const { current } = await deriveTotpCodes(uri, Date.now());
   const confirm = formBody(enrollPage);
-  confirm.set("code", codes.previous);
-  expect((await browser.submit("/auth/enroll/totp", confirm)).headers.get("location")).toBe("/auth/verify");
-
-  const stepUp = await browser.openForm("/auth/verify");
-  stepUp.set("code", codes.current);
-  stepUp.set("cf-turnstile-response", solvedToken("auth-verify"));
-  expect((await browser.submit("/auth/verify?factor=totp-app", stepUp)).status).toBe(303);
+  confirm.set("code", current);
+  expect((await browser.submit("/auth/enroll/totp", confirm)).headers.get("location")).toBe("/account/recovery-codes");
 }
 
 async function registerNotesFor(userId: string, callback = CALLBACK, postLogoutUris: readonly string[] = []): Promise<string> {
@@ -1018,14 +1012,9 @@ describe("auth host session cookie size", () => {
     const toConfirm = await browser.submit(begin.action, begin.body);
     const enrollPage = await browser.page(toConfirm);
     const uri = readAttribute(findElement(enrollPage.html, "a", 'data-ref="totp-open-app"'), "href").replaceAll("&amp;", "&");
-    const codes = await deriveTotpCodes(uri, Date.now());
-    enrollPage.body.set("code", codes.previous);
-    const toStepUp = await browser.submit(enrollPage.action, enrollPage.body);
-
-    const stepUp = await browser.page(toStepUp);
-    stepUp.body.set("code", codes.current);
-    stepUp.body.set("cf-turnstile-response", solvedToken("auth-verify"));
-    const toRecoveryCodes = await browser.submit(stepUp.action, stepUp.body);
+    const { current } = await deriveTotpCodes(uri, Date.now());
+    enrollPage.body.set("code", current);
+    const toRecoveryCodes = await browser.submit(enrollPage.action, enrollPage.body);
     const generate = await browser.page(toRecoveryCodes);
     const shown = await (await browser.send(generate.action, { method: "POST", body: generate.body })).text();
     // The confirmation form carries the staged set's code as a hidden field and the "saved" box's value, which formBody submits as checked.

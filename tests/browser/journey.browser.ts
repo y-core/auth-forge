@@ -86,13 +86,8 @@ test("signs a new visitor up from the relying fixture's /auth/signup through pro
   const openApp = page.locator("[data-ref='totp-open-app']");
   await expect(openApp).toHaveAttribute("href", /^otpauth:/);
   const totpUri = String(await openApp.getAttribute("href"));
-  const enrolledAt = Date.now();
-  await page.getByLabel("Enter the 6-digit code from the app").fill((await deriveTotpCodes(totpUri, enrolledAt)).current);
+  await page.getByLabel("Enter the 6-digit code from the app").fill((await deriveTotpCodes(totpUri, Date.now())).current);
   await submitOnceArmed(page, "Confirm the code");
-  await expect(page).toHaveURL(startsWith(`${AUTH_ORIGIN}/auth/verify?`));
-  // Enrollment spends the current step, so the step-up takes the next one, inside the server's one-step drift.
-  await page.getByLabel("Authenticator app code").fill((await deriveTotpCodes(totpUri, enrolledAt + 30_000)).current);
-  await submitOnceArmed(page, "Verify code");
   await expect(page).toHaveURL(startsWith(`${AUTH_ORIGIN}/account/recovery-codes?`));
   await page.getByRole("button", { name: "Generate recovery codes" }).click();
   await page.getByLabel("I have saved my recovery codes").check();

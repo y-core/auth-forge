@@ -29,7 +29,7 @@ where forge builds it (`SECURITY_HARDENING.md` §9a). The return-to never enters
 query parameter (the forge auth web README, "Guarding a route you wrote yourself"). Of what forge keeps in the session, only the pending address
 varies with the visitor's input, and forge's sign-in schema caps it at 254 characters.
 
-**The seam test that keeps every `Set-Cookie` under 4 KB holds this ruling.** It drives a sign-in through enrollment, step-up and recovery
+**The seam test that keeps every `Set-Cookie` under 4 KB holds this ruling.** It drives a sign-in through enrollment and recovery
 codes in `tests/seam/auth.test.ts`, from the longest address and the longest `/authorize` URL that reach the host. If a forge release makes the
 cookie outgrow the limit, the test fails, and session data moves to KV storage (`SECURITY_HARDENING.md` §9c).
 

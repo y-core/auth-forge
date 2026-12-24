@@ -136,19 +136,10 @@ export function createDriver(served: () => ServedWorker) {
     const toConfirm = expectRedirect(await client.submit(begin.action, begin.body), 303);
     const enroll = await client.openForm(toConfirm);
     const uri = readAttribute(findElement(enroll.html, "a", 'data-ref="totp-open-app"'), "href").replaceAll("&amp;", "&");
-    // One reading for both codes: the enrollment spends the earlier step, so the later one is still unspent for the step-up.
-    const readAt = Date.now();
-    const codes = await deriveTotpCodes(uri, readAt);
-    // Both steps are spent by the time `settle` returns, so the next code the account can sign in with is a period on.
-    const periodMs = Number(new URL(uri).searchParams.get("period") ?? "30") * 1000;
-    const next = (await deriveTotpCodes(uri, readAt + periodMs)).current;
+    // Enrollment spends the earlier step, which leaves the current one for the next sign-in.
+    const codes = await deriveTotpCodes(uri, Date.now());
     enroll.body.set("code", codes.previous);
-    const toStepUp = expectRedirect(await client.submit(enroll.action, enroll.body), 303);
-
-    const stepUp = await client.openForm(toStepUp);
-    stepUp.body.set("code", codes.current);
-    stepUp.body.set("cf-turnstile-response", solvedToken("auth-verify"));
-    const toRecoveryCodes = expectRedirect(await client.submit(`${toStepUp}?factor=totp-app`, stepUp.body), 303);
+    const toRecoveryCodes = expectRedirect(await client.submit(enroll.action, enroll.body), 303);
 
     const generate = await client.openForm(toRecoveryCodes);
     const shown = await client.send(generate.action, { method: "POST", body: generate.body });
@@ -156,7 +147,7 @@ export function createDriver(served: () => ServedWorker) {
     const shownHtml = await shown.text();
     const confirm = readForm(shownHtml);
     expectRedirect(await client.submit(confirm.action, confirm.body), 303);
-    return { ...client, totp: { uri, next } };
+    return { ...client, totp: { uri, next: codes.current } };
   }
 
   async function approve(client: Client, code: string): Promise<Response> {
