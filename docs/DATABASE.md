@@ -15,11 +15,9 @@ defers:
 `0002`.** The change deletes the file and runs `bun run db:compose schema`, which composes it again against an empty history. The one migration
 then states the whole declared schema.
 
-**This amends forge's `DATABASE_MANAGEMENT.md` §1 and §4**, under which a change is a new migration numbered above the last, and the migration
-history catches a migration edited after it was applied. Those rules protect a database that has applied the file. No such database exists yet: the
-`d1_databases` entry in `wrangler.jsonc` names only the local placeholder database, and the Worker is unroutable ([`AUTH_HOST.md`][ah-7] §7).
-Recomposing keeps the history that the first remote apply receives to one migration. Otherwise that history would hold a chain of steps that no
-deployed database ever passed through.
+**This amends forge's `DATABASE_MANAGEMENT.md` §1 and §4**, which number each change as a new migration and never edit an applied one. Those rules
+protect a database that has applied the file. None exists yet: `d1_databases` in `wrangler.jsonc` names only the local placeholder, and the Worker is
+unroutable ([`AUTH_HOST.md`][ah-7] §7). Recomposing spares the first remote apply a chain of steps that no deployed database ever passed through.
 
 **The cost falls on a local database that applied an earlier `0001_schema.sql`.** `bun run db:status` reports the file as `mismatch`, because
 its bytes differ from the checksum recorded at apply time (`DATABASE_MANAGEMENT.md` §4). To repair it, run `bun run db:reset`, then

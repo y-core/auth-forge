@@ -1,8 +1,7 @@
 # CLAUDE.md
 
-**auth-forge** is the fleet's central authentication Worker, on Cloudflare Workers + D1: email-OTP sign-in, TOTP and passkey second factors,
-recovery codes and per-app grants, served to relying apps over code+PKCE and the `AuthBackChannel` Workers-RPC entrypoint from
-`@y-core/forge/auth/issuer`.
+**auth-forge** is the fleet's central authentication Worker, on Cloudflare Workers + D1. It serves email-OTP sign-in, TOTP and passkey second
+factors, recovery codes and per-app grants. Relying apps reach it over code+PKCE and the `AuthBackChannel` Workers-RPC entrypoint.
 
 **It has three customers, and every change states which it serves:** (a) people signing in, (b) relying apps integrating with it, (c) administrators
 managing clients and grants.
@@ -20,8 +19,8 @@ starts with the `warden-review` skill.
 Sessions and agents work in `/src/auth-forge`, the repository's own checkout, on `main`, one handoff at a time. No agent commits without the user's
 approval, and none pushes, switches branch or makes a worktree (`AGENT_WORKFLOW.md` §4b).
 
-When compacting, keep the task ids and their lanes, the epic, any open handoff, each in-review task's scope, the tree the open handoff's last
-verdict block named, the reviewed but uncommitted task awaiting approval, and the last check.
+When compacting, keep the task ids and their lanes, the epic, each in-review task's scope and the last check. Keep any open handoff with the tree
+its last verdict block named, and any reviewed task awaiting commit approval.
 
 ## Checks
 
@@ -46,8 +45,6 @@ instructions tell them to edit no file. They hold Bash, so nothing refuses a fil
 Use `bun lint` (not `oxlint` or `eslint`), `bun fmt` (not `prettier` or `oxfmt`), `bun check` (not `tsc`), and the hand-written types stub (not
 a runtime-specific type package).
 
-`bun run dev` builds assets and starts `forge cf dev`; `bun run build:assets` is the production asset build.
-
 ## Gotchas
 
 - **`bun run dev:forge` replaces the installed forge with the `/src/forge` checkout.** Run it only to adopt unreleased forge, and again after each
@@ -58,18 +55,14 @@ a runtime-specific type package).
   goes to `/src/forge/src/auth`, filed in the forge ledger (`FORGE_CONSUMPTION.md` §3a). Here is composition only.
 - **The `AuthBackChannel` entrypoint has no `fetch` member** and exposes exactly the back-channel methods; HTTP goes through the default export.
 - **`forge cf gen env` types a service binding as `Fetcher`.** A relying app's `AUTH` binding is overridden to `AuthBackChannelBinding` in its `Env`.
-- **A passkey's RP ID is permanent.** It is `auth-forge.com`, pinned in the strict `#app/relax` wiring (`docs/AUTH_HOST.md` §7); changing it
-  orphans every registered passkey.
-- **Never log an email address, an OTP code, a token or a secret** (`BOUNDARIES.md` §4a) — including inside the notifier and the mail transports.
-  The one carve-out is the armed dev build's logging mail transport, forge's `createLoggingMailTransport` from `@y-core/forge/services/mail/dev`,
-  imported only by `src/app/relax.dev.ts`: its log record is the delivery, so it writes the message; nothing else may (`docs/AUTH_HOST.md` §5).
+- **Never change the passkey RP ID**: it orphans every registered passkey (`docs/AUTH_HOST.md` §7).
+- **Never log an email address, an OTP code, a token or a secret**, in the notifier and the mail transports included (`docs/AUTH_HOST.md` §5).
 
 ## Where new code goes
 
 Put code in the layer its concern belongs to, and never duplicate a capability the shared library already provides. **One composition root:**
-`src/worker.ts` exports the HTTP app as its default `fetch`, the `AuthBackChannel` entrypoint and `scheduled` (`APP_ARCHITECTURE.md` §1); the
-auth host is forge's `registerAuth`, `registerAuthIssuer` and their admin routes, mounted in `src/auth/app/auth.ts`. This host's local rulings
-live in `docs/AUTH_HOST.md`.
+`src/worker.ts` exports the HTTP app, the `AuthBackChannel` entrypoint and `scheduled` (`APP_ARCHITECTURE.md` §1). The auth host is forge's,
+mounted in `src/auth/app/auth.ts`, and its local rulings live in `docs/AUTH_HOST.md`.
 
 | Adding… | Goes to | Recipe |
 | --- | --- | --- |

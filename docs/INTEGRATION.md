@@ -58,19 +58,15 @@ the app's `env.test`.
 fixture on port 8791 (`tests/browser/hosts.ts`, [`AUTH_HOST.md`][ah-9] §9), and an app's test run serves auth-forge on 8790. Stop one run before
 you start the other.
 
-## 5. Reading mailed codes from the dev mailbox
-
-**A run reads a mailed sign-in code from auth-forge's dev mailbox**, whose route, conditions and token [`AUTH_HOST.md`][ah-5] §5 owns.
+**A test run reads a mailed sign-in code from auth-forge's dev mailbox**, whose route and token [`AUTH_HOST.md`][ah-5] §5 owns.
 
 ## 6. What a disabled client or revoked grant answers
 
 **When an administrator revokes a user's grant, the app's next request for that user redirects with `302` to the app's own sign-in route.**
-`tests/workerd/central.workerd.ts` › `refuses the fixture's next request once an administrator revokes the account's grant on auth-forge` holds
-this.
 
 **When an administrator disables the app's client, the app answers its next request for a signed-in visitor with `503`** (`AUTH_CENTRAL.md` §6).
-`tests/workerd/central.workerd.ts` › `answers the fixture's next request 503 once an administrator disables its client on auth-forge, the back
-channel refusing the client` holds this.
+
+`tests/workerd/central.workerd.ts` asserts both, in its cases on a revoked grant and on a disabled client.
 
 [ah-4]: ./AUTH_HOST.md#4-first-administrator-through-the-approval-code
 [ah-5]: ./AUTH_HOST.md#5-logging-excludes-addresses-codes-and-secrets
