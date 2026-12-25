@@ -2,8 +2,7 @@ import type { SecretFixtures } from "@y-core/forge/config";
 
 import type { secrets } from "./secrets";
 
-// Turnstile's secret is Cloudflare's always-pass testing secret, which only an armed build accepts: the
-// browser suite's `forge cf dev --tests` is one. Its site key is a placeholder, since a test needs only a value present.
+// Turnstile's secret is Cloudflare's always-pass testing secret, which only an armed build accepts.
 export const fixtures = {
   APP_KEY_A: "de7bf4aef360e3a4c3254c9cec7e45d0f1fd98cc2219c62b5b07e826ba1bcc6e",
   APP_KEY_B: "6f2b4a7c0d3e5f7a9b1c3d5e9c1c1c5f57bd50b8b2df5b6d5a51c5cb3a8e9d1e",

@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import { fixtures } from "../../src/app/secrets.fixtures";
 import { app } from "./app";
-import { createMinimumEnv } from "./bindings";
+import { createMinimumEnv, SITE_ORIGIN } from "./bindings";
 
 describe("GET /api/health", () => {
   it("answers liveness alone, naming no check", async () => {
@@ -36,5 +36,33 @@ describe("GET /api/health/deep", () => {
 
     expect(response.status).toBe(403);
     expect(await response.text()).toBe("Forbidden");
+  });
+});
+
+describe("OPTIONS /api/health, a cross-origin preflight", () => {
+  const preflight = (origin: string) =>
+    app.request("/api/health", { method: "OPTIONS", headers: { Origin: origin, "Access-Control-Request-Method": "GET" } }, createMinimumEnv());
+
+  it("grants the site's own origin by name, varying on Origin", async () => {
+    const response = await preflight(SITE_ORIGIN);
+
+    expect(response.status).toBe(204);
+    expect(response.headers.get("access-control-allow-origin")).toBe("https://example.com");
+    expect(response.headers.get("vary")).toBe("Origin");
+  });
+
+  it("grants a foreign origin nothing, still varying on Origin", async () => {
+    const response = await preflight("https://evil.example");
+
+    expect(response.status).toBe(204);
+    expect(response.headers.get("access-control-allow-origin")).toBeNull();
+    expect(response.headers.get("vary")).toBe("Origin");
+  });
+
+  it("answers from behind the global chain, carrying its security headers", async () => {
+    const response = await preflight(SITE_ORIGIN);
+
+    expect(response.status).toBe(204);
+    expect(response.headers.get("x-frame-options")).toBe("DENY");
   });
 });

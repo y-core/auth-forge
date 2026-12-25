@@ -2,10 +2,11 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 
 import { createApp } from "@y-core/forge/app";
 import { createLogger } from "@y-core/forge/logging";
+import { mergeSecurityHeaders, nonceKey } from "@y-core/forge/security";
 import type { MailChannelsConfig, MailMessage } from "@y-core/forge/services/mail";
 import { captureLogs, createTestContext } from "@y-core/forge/testing";
 
-import { configStore } from "../../src/app/config";
+import { configStore, securityHeaders } from "../../src/app/config";
 import { createDevWiring, devWiring } from "../../src/app/relax.dev";
 import { fixtures } from "../../src/app/secrets.fixtures";
 import type { AppEnv } from "../../src/app/types";
@@ -56,6 +57,15 @@ describe("createDevWiring — mail", () => {
   });
 });
 
+describe("createDevWiring — CSP", () => {
+  it("widens the production script-src by wrangler's live-reload hash alone", () => {
+    expect(mergeSecurityHeaders(securityHeaders, createDevWiring().csp)).toEqual({
+      ...securityHeaders,
+      scriptSrc: ["'self'", nonceKey, "https://challenges.cloudflare.com", "'sha256-g5a3SrOYIecCloZ8S7M4xdT1pbYi6e7mjHrmwphRxfE='"],
+    });
+  });
+});
+
 describe("createDevWiring — passkey RP ID", () => {
   it("is the hostname of the devbox origin forge cf dev serves, without its port", () => {
     expect(createDevWiring().passkeyRpId(contextServing("https://auth-forge.devbox.test:8443"))).toBe("auth-forge.devbox.test");
@@ -88,7 +98,7 @@ const flags = globalThis as { __FORGE_DEV__?: unknown };
 
 const MAILBOX = "/__dev/mail?to=alice%40example.test";
 
-// A token of the declared shape that is not the one configured.
+// Shaped like the configured token, so only its value is wrong.
 const WRONG_TOKEN = "0".repeat(64);
 
 const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;

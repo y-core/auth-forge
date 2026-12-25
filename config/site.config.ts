@@ -12,7 +12,6 @@ const publicPages = [authMap.signin.pattern.source, authMap.signup.pattern.sourc
 export const siteConfig = defineSiteConfig({
   origin: SITE_ORIGIN,
   pages: publicPages,
-  // An auth host has no page a search engine should list, so every crawler is turned away at the root.
   robots: { rules: [{ userAgent: "*", disallow: ["/"] }] },
   zone: { allow: { action: "managed_challenge", paths: served, prefixes: [`${ASSET_PUBLIC_PREFIX}/`], files: [] } },
 });

@@ -7,7 +7,6 @@ import { AUTH_ORIGIN, RELYING_ORIGIN } from "./hosts";
 import { journeyAddress, SEEDED_CLIENT } from "./seeded";
 import { signInDirectly } from "./signin";
 
-// The pages the account hub lists, in its order, each linking up to the hub.
 const HUB_PAGES = [
   "/account/factors",
   "/account/passkeys",

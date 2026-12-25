@@ -157,6 +157,19 @@ describe("auth host rate limits", () => {
   });
 
   it.each([
+    ["FRONT_LIMITER", 60, "/account/factors", "/account/totp"],
+    ["FRONT_LIMITER", 60, "/account/factors", "/authorize"],
+    ["ADMIN_LIMITER", 30, "/admin/clients", "/admin/clients/new"],
+  ] as const)("keys %s per route, so a client that has spent its %i on GET %s is still served GET %s", async (_name, limit, spentPath, path) => {
+    const env = createAuthEnv();
+
+    const { statuses } = await spend(limit + 1, () => get(spentPath, env));
+
+    expect(statuses).toEqual([...repeated(302, limit), 429]);
+    expect((await get(path, env)).status).toBe(302);
+  });
+
+  it.each([
     ["AUTH_LIMITER", "/auth/signin"],
     ["AUTH_LIMITER", "/auth/verify"],
     ["AUTH_LIMITER", "/auth/approve"],
@@ -176,7 +189,7 @@ describe("auth host rate limits", () => {
 const SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 const MAILCHANNELS_URL = "https://api.mailchannels.net/tx/v1/send";
 
-// The shared fixture holds Cloudflare's testing secret, which a strict build refuses by throwing; siteverify is stubbed, so any other value serves.
+// A strict build throws on the fixtures' testing secret; siteverify is stubbed, so any other value serves.
 const TURNSTILE_SECRET = "seam-turnstile-secret";
 
 const ADA_ID = "01890a5d-ac96-774b-bcce-b302099a8057";
@@ -186,8 +199,11 @@ const CALLBACK = "https://notes.example.test/auth/callback";
 const SITE_HOSTNAME = new URL(SITE_ORIGIN).hostname;
 
 function solvedToken(action: string, hostname = SITE_HOSTNAME): string {
-  // Forge's Turnstile stand-in accepts this spelling as solved for `action` on `hostname`.
   return `stand-in:${action}@${hostname}`;
+}
+
+function shiftEveryDigit(code: string): string {
+  return code.replace(/\d/g, (digit) => String((Number(digit) + 1) % 10));
 }
 
 const STAND_IN_TOKEN = /^stand-in:([A-Za-z0-9_-]{1,32})@(.+)$/;
@@ -368,7 +384,7 @@ describe("Turnstile on the sign-in form", () => {
 
 const APPROVE = "/auth/approve?next=%2Fadmin%2Felevate";
 
-// A 64-hex code of the configured code's shape that is not the configured code.
+// Shaped like the configured code, so only its value is wrong.
 const WRONG_APPROVAL_CODE = "0".repeat(64);
 
 const APPROVAL_REFUSED =
@@ -628,7 +644,6 @@ describe("administrator approval code length", () => {
 
 function expectedCsp(nonce: string, formAction = "'self'"): string {
   return (
-    // The Turnstile widget's script, its siteverify-bound fetches and its iframe each need Cloudflare's challenge origin.
     `default-src 'self'; script-src 'self' 'nonce-${nonce}' https://challenges.cloudflare.com; style-src 'self'; img-src 'self' data:; ` +
     `font-src 'self'; connect-src 'self' https://challenges.cloudflare.com; form-action ${formAction}; frame-ancestors 'none'; ` +
     "frame-src 'self' https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; upgrade-insecure-requests"
@@ -811,11 +826,7 @@ describe("auth host security headers", () => {
     await browser.submit("/auth/signin", await signinForm(browser, solvedToken("auth-signin")));
     const emailed = /code is (\d{6})/.exec(sent[0]?.text ?? "")?.[1] ?? "";
     const body = await browser.openForm(verify);
-    // Each digit moved by one, so the code is six digits and never the one mailed.
-    body.set(
-      "code",
-      emailed.replace(/\d/g, (digit) => String((Number(digit) + 1) % 10)),
-    );
+    body.set("code", shiftEveryDigit(emailed));
     body.set("cf-turnstile-response", solvedToken("auth-verify"));
 
     const res = await browser.submit(verify, body);
@@ -827,7 +838,6 @@ describe("auth host security headers", () => {
   });
 });
 
-// An origin the Worker can see behind a proxy or a custom route, which no relying app states as its issuer.
 const PROXIED_ORIGIN = "https://auth-forge.proxied.example.net";
 
 describe("the code redirect's issuer", () => {
@@ -905,7 +915,7 @@ describe("passkey offer", () => {
   });
 });
 
-// RFC 5321's 254-character path, the longest address forge's sign-in schema takes: the one value the visitor chooses that rides the cookie.
+// RFC 5321's 254-character path, the longest address forge's sign-in schema takes.
 const LONGEST_EMAIL = `${"a".repeat(64)}@${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(56)}.test`;
 const LONGEST_EMAIL_ID = "01890a5d-ac96-774b-bcce-b302099a8058";
 
@@ -919,7 +929,6 @@ const COOKIE_LIMIT = 4096;
 const LONGEST_CALLBACK = `https://notes.example.test/${"r".repeat(2048 - "https://notes.example.test/".length)}`;
 const LONGEST_STATE = "s".repeat(512);
 
-// The longest route the journey carries `next` through.
 const LONGEST_NEXT_WRAPPER = "/account/recovery-codes/confirm?next=";
 
 function longestAuthorizePath(clientId: string): string {
@@ -1017,7 +1026,6 @@ describe("auth host session cookie size", () => {
     const toRecoveryCodes = await browser.submit(enrollPage.action, enrollPage.body);
     const generate = await browser.page(toRecoveryCodes);
     const shown = await (await browser.send(generate.action, { method: "POST", body: generate.body })).text();
-    // The confirmation form carries the staged set's code as a hidden field and the "saved" box's value, which formBody submits as checked.
     const confirm = formBody(shown);
     const confirmAction = readAttribute(findElement(shown, "form"), "action").replaceAll("&amp;", "&");
     const toCallback = await browser.send(await browser.submit(confirmAction, confirm));
@@ -1033,8 +1041,7 @@ describe("auth host session cookie size", () => {
 
 const FORM_TYPE = { "Content-Type": "application/x-www-form-urlencoded" };
 
-// The origin guard refuses on either signal alone, so each case sends one: a foreign `Origin` under a forged
-// `Sec-Fetch-Site: same-origin` meets the allowlist, and the site's own `Origin` marked cross-site meets the Fetch Metadata veto.
+// The origin guard refuses on either signal alone, so each case forges one and leaves the other same-origin.
 const CROSS_ORIGIN = [
   ["from a foreign Origin", { Origin: "https://evil.example" }],
   ["marked Sec-Fetch-Site cross-site", { "Sec-Fetch-Site": "cross-site" }],
@@ -1215,7 +1222,6 @@ describe("the email-change link the auth host mails", () => {
 const ADA_KEY = `unhex('${ADA_ID.replaceAll("-", "")}')`;
 
 function lapseResendCooldown(): Promise<unknown> {
-  // Each code request, a locked one included, restarts the resend cooldown, which is not what this spec is about.
   return db.binding.exec(`UPDATE auth_otp_budget SET last_issued_at = 0 WHERE user_id = ${ADA_KEY}`);
 }
 
@@ -1224,16 +1230,12 @@ async function lockOutAda(browser: Browser): Promise<Response> {
     "/auth/verify",
   );
   const code = /code is (\d{6})/.exec(sent[0]?.text ?? "")?.[1] ?? "";
-  // One wrong guess short of the lifetime ceiling, so the guess reaches it and the next request locks (forge AUTH_FLOWS.md §8). One guess
-  // leaves this browser's window open, which the unlock does not reset.
+  // One guess short of the ceiling: spending them all here would close this browser's window too, which the unlock does not reset
+  // (forge AUTH_FLOWS.md §8).
   await db.binding.exec(`UPDATE auth_otp_budget SET failed_total = ${AUTH_OTP_GUESS_CEILING - 1} WHERE user_id = ${ADA_KEY}`);
   const verify = await browser.openForm("/auth/verify");
   verify.set("cf-turnstile-response", solvedToken("auth-verify"));
-  // Each digit moved by one, so the guess is six digits and never the one mailed.
-  verify.set(
-    "code",
-    code.replace(/\d/g, (digit) => String((Number(digit) + 1) % 10)),
-  );
+  verify.set("code", shiftEveryDigit(code));
   expect((await browser.submit("/auth/verify", verify)).status).toBe(422);
   await lapseResendCooldown();
   return browser.submit("/auth/signin", await signinForm(browser, solvedToken("auth-signin")));
@@ -1322,13 +1324,11 @@ const BOB_EMAIL = "bob@example.com";
 
 interface AdminWrite {
   readonly label: string;
-  // Signs Ada in as whoever this write is meant for: the administrator, or the approved claimant while none exists.
   readonly enter: (browser: Browser) => Promise<void>;
   readonly page: string;
   readonly action: string;
   readonly fill: (body: URLSearchParams) => void;
   readonly passed: { readonly status: number; readonly location: string | null };
-  // What the write changes, read straight from the database.
   readonly written: () => Promise<unknown[]>;
 }
 
@@ -1683,8 +1683,7 @@ describe("the relying app's theme hint", () => {
   });
 });
 
-// Where a completed sign-in lands on this host: the account factors page, settledPath in the auth mount.
-const SETTLED = "/account/factors";
+const SETTLED_PATH = "/account/factors";
 const ACCOUNT_HOME = "/account";
 const GRACE_EMAIL = "grace@example.com";
 
@@ -1759,7 +1758,7 @@ describe("the sign-in and sign-up pages for a visitor already signed in", () => 
 
     const res = await browser.send(path ?? "");
 
-    expect(readRedirect(res)).toEqual({ status: 303, origin: "https://location.invalid", pathname: SETTLED, query: {} });
+    expect(readRedirect(res)).toEqual({ status: 303, origin: "https://location.invalid", pathname: SETTLED_PATH, query: {} });
   });
 
   it("continues a signed-in visitor's pending /authorize from the sign-in page to the relying app's callback with a code", async () => {

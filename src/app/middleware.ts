@@ -10,13 +10,11 @@ import type { AppCsrfScope, AppEnv, AppLogChannels } from "./types";
 
 const LOG_REDACTION = defineLogRedaction({ also: ["name", "phone", "message", "code", "sentto", "recipient", "connectingip"] });
 
-// Optional, so an absent limiter reaches its group's rate limit and answers 503 there, rather than
-// failing every request's binding check (`WORKERS_PLATFORM.md` §3b).
 const LIMITER_BINDINGS: MiddlewareContribution<AppEnv> = {
   bindings: Object.keys(RATELIMITS).map((name) => ({ name, methods: ["limit"], label: "a rate-limit binding", optional: true })),
 };
 
-/** Registers the one global chain, merging every contribution into it in array order, under one CSRF policy spanning every scope. */
+/** Merges `contributions` in array order, under one CSRF policy spanning every scope. */
 export function registerMiddleware(
   app: Forge<AppEnv>,
   security: SecurityHeadersOptions,
@@ -24,11 +22,9 @@ export function registerMiddleware(
   contributions: readonly MiddlewareContribution<AppEnv>[],
   csrfScopes: readonly AppCsrfScope[] = [],
 ): void {
-  // `"session"` throws at registration without a session slot, which only a contribution supplies.
   const hasSession = contributions.some((contribution) => contribution.session !== undefined);
   applyMiddlewareChain<AppEnv>(app, {
-    // Cloudflare rewrites `CF-*` at the edge, so on Workers they are trustworthy; forge defaults to
-    // distrust because the same code behind a bare proxy would let a caller forge them.
+    // Safe on Workers alone, where the edge rewrites `CF-*`; behind a bare proxy a caller could forge them.
     trustCfHeaders: true,
     rateLimits: RATELIMITS,
     logging: { channels: (c) => logChannels(c.env), bindings: (c) => ({ requestId: requestIdCtx.getOptional(c) }), redact: LOG_REDACTION },
@@ -41,6 +37,6 @@ export function registerMiddleware(
     },
     contributions: [LIMITER_BINDINGS, ...contributions],
   });
-  // After the chain, so a preflight meets the groups' origin check and limit first (`SECURITY_HARDENING.md` §3a).
+  // `createCors` answers a preflight itself, so ahead of the chain it would skip every guard (`SECURITY_HARDENING.md` §3a).
   app.use("/api/*", createCors<AppEnv>({ origins: (env) => configStore.get(env).site.url.allowedOrigins }));
 }

@@ -11,12 +11,12 @@ import type { RATELIMITS } from "./env.schema";
 import { secret } from "./secrets";
 import type { AppEnv } from "./types";
 
-/** The canonical production origin, and the fallback when the environment's `SITE_ORIGIN` is unset. */
+/** The fallback when the environment's `SITE_ORIGIN` is unset. */
 export const SITE_ORIGIN = "https://auth-forge.com";
 
 // Adding a key here is a regression rather than hardening: `styleSrc`, `fontSrc`, COOP, CORP and
 // HSTS are forge's defaults already, and naming a `permissionsPolicy` feature *enables* it.
-/** The production CSP, layered by `#app/relax` alone and never widened here. */
+/** Widened by `#app/relax` alone, never here. */
 export const securityHeaders: SecurityHeadersOptions = {
   scriptSrc: ["'self'", nonceKey, TURNSTILE_CSP],
   connectSrc: ["'self'", TURNSTILE_CSP],
@@ -57,30 +57,21 @@ export const appConfig = {
   mail: { apiKey: emailApiKey, from: createEnvRef("EMAIL_FROM") },
 };
 
-// `AppConfigSchema` stays on `v.object` rather than `strictObject`: it parses the Worker's environment bindings, not untrusted
-// request input, and an extra binding is not an attack surface the way an extra form field is.
 export const configStore = createConfig(appConfig, AppConfigSchema);
 
-/** The one origin allowlist — every origin guard and auth guard group check against it. */
 export const originPolicy: OriginProtectionOptions<AppEnv> = { allowedOrigins: (c) => configStore.get(c.env).site.url.allowedOrigins };
 
-/** Admits an uptime monitor to the deep health route: its `x-health-secret` header must equal `HEALTH_SECRET`. */
 export const monitorAccess = createSharedSecretCheck<AppEnv>("x-health-secret", (env) => configStore.get(env).security.healthSecret);
 
-/** The `APP_KEY` ring every CSRF guard and minter here verifies and signs with. */
 export const resolveCsrfRing: KeyRingResolver<AppEnv> = (bindings) => importKeyRing(configStore.get(bindings).security.appKey);
 
-/** The `AUTH_KEY` ring every auth token, session and back-channel credential is signed and verified with. */
 export const resolveAuthRing: KeyRingResolver<AppEnv> = (env) => importAuthKeyRing(configStore.get(env).security.authKey);
 
-/** How long an authenticator-app secret sealed under a retired `AUTH_KEY` goes unverified before the scheduled purge may drop it — 90 days. */
+/** 90 days: how long an authenticator-app secret sealed under a retired `AUTH_KEY` may go unverified before the purge drops it. */
 export const TOTP_SECRET_IDLE_MS = 90 * 86_400_000;
 
-/** The sign-in, verify and enroll pages' limit, keyed per client IP and route. */
 export const authLimit: RateLimitOptions<AppEnv> = { binding: "AUTH_LIMITER" satisfies keyof typeof RATELIMITS, keySuffix: deriveRouteKeySuffix };
 
-/** The account pages' and the issuer front channel's limit, keyed per client IP and route. */
 export const frontLimit: RateLimitOptions<AppEnv> = { binding: "FRONT_LIMITER" satisfies keyof typeof RATELIMITS, keySuffix: deriveRouteKeySuffix };
 
-/** The admin pages' and the issuer admin pages' limit, keyed per client IP and route. */
 export const adminLimit: RateLimitOptions<AppEnv> = { binding: "ADMIN_LIMITER" satisfies keyof typeof RATELIMITS, keySuffix: deriveRouteKeySuffix };

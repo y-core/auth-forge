@@ -43,7 +43,7 @@ describe("AuthBackChannel", () => {
   });
 });
 
-// Forge keeps an authorization code redeemable for sixty seconds, so one put now has lapsed a minute and a second later.
+// Forge keeps an authorization code redeemable for sixty seconds.
 const PAST_A_CODE_MS = 61_000;
 
 const STALE_ID = "01890a5d-ac96-774b-bcce-b302099a8059";

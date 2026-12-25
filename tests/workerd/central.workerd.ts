@@ -8,11 +8,10 @@ import { fixtures } from "../fixtures/relying/secrets.fixtures";
 import { createDriver, expectRedirect, installRelyingSchema, readForm, RELYING, RELYING_ORIGIN, serveAuthForge } from "./driver";
 import type { Client } from "./driver";
 
-// An apostrophe and an ampersand, so the page naming the app shows whether the name is escaped.
+// The apostrophe and ampersand show whether a page escapes the name.
 const APP_NAME = "Fixture Notes & Co's";
-// Auth-forge reached on an internal name, as behind a proxy that rewrites the Host; its configured origin stays the served one.
 const ALIAS_ORIGIN = "https://auth-internal.example";
-// Far past forge's tombstone retention, whose constant a Playwright spec cannot import: forge's `./auth` ships TypeScript only.
+// Forge's own retention constant is out of a Playwright spec's reach: its `./auth` ships TypeScript only.
 const PAST_TOMBSTONE_RETENTION_MS = 10 * 365 * 86_400_000;
 const SIGNED_OUT_AT_RELYING = "/auth/signin?next=%2Fprivate";
 
@@ -110,7 +109,7 @@ async function removeAccount(email: string): Promise<Response> {
   const id = await accountIdOf(email);
   const page = await admin.send(`/admin/users/${id}`);
   const remove = `/admin/users/${id}/remove`;
-  // The deletion form posts through htmx, so it carries `hx-post` and no `action`; submitted without script, it posts the same fields.
+  // The deletion form posts through htmx, so it carries `hx-post` and no `action`.
   const form = findElements(await page.text(), "form", `hx-post="${remove}"`)[0] ?? "";
   return admin.submit(remove, readForm(form).body);
 }
@@ -237,7 +236,6 @@ test("signs a visitor in from the relying fixture through auth-forge's sign-in, 
     [NAMING_THE_APP],
     [NAMING_THE_APP],
   ]);
-  // The authenticator form's submission ends at the fixture, so that page's form-action admits the fixture's origin.
   expect(cspOf(authenticator.res)).toBe(cspWithFormAction(`'self' ${RELYING_ORIGIN}`));
   expect(backToAuthorize).toBe(authorizePath);
   expect([at(toCallback), callback.searchParams.get("iss"), callback.searchParams.get("state")]).toEqual([

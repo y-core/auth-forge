@@ -48,14 +48,13 @@ import {
 import type { AppEnv, AppLogChannels, DevWiring } from "../../app/types";
 import { accountMap, adminMap, APPROVAL_PATH, authMap, issuerAdminMap, issuerMap } from "./routes";
 
-/** The auth host as the composition root mounts it: its chain contributions, its routes, the back channel's service and the scheduled purge. */
 export interface AuthHost {
-  /** The session, `resolveAuth` and every guard group, passed to `registerMiddleware` in this order. */
+  /** Passed to `registerMiddleware` in this order. */
   readonly contributions: readonly MiddlewareContribution<AppEnv>[];
-  /** Mounts the auth routes, the approval prompt, and the account, admin, issuer and issuer-admin routes, after the app's own. */
+  /** Runs after the app's own routes are mapped. */
   readonly register: (app: Forge<AppEnv>) => void;
   readonly backChannel: AuthBackChannelService<AppEnv>;
-  /** Purges the auth rows lapsed at `at`, the stale authenticator-app secrets and the lapsed client events, throwing on any store failure. */
+  /** `at` is epoch milliseconds. */
   readonly purge: (env: AppEnv, at: number) => Promise<void>;
 }
 
@@ -104,7 +103,6 @@ function issuerStores(c: AppContext<AppEnv>): AuthIssuerStores & AuthIssuerAdmin
   };
 }
 
-/** Builds the auth host over the build's mail transport and passkey RP ID, logging to `logChannels`. */
 export function createAuthHost(wiring: Pick<DevWiring, "mail" | "passkeyRpId">, logChannels: AppLogChannels): AuthHost {
   const offers = secondFactorOffers(wiring.passkeyRpId);
   const resolveServices = createAuthRequestServices<AppEnv>({

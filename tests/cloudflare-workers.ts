@@ -1,7 +1,6 @@
 import { mock } from "bun:test";
 
-// `cloudflare:workers` exists only inside workerd, so `bun test` resolves it to this stand-in, which
-// holds what the runtime's base class gives an entrypoint and nothing else.
+// `cloudflare:workers` exists only inside workerd, so `bun test` resolves it to this stand-in.
 class WorkerEntrypoint {
   protected readonly ctx: unknown;
   protected readonly env: unknown;

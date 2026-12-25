@@ -41,7 +41,6 @@ export default defineConfig({
   testDir: "./tests/browser",
   testMatch: "**/*.browser.ts",
   fullyParallel: true,
-  // A worker past the server's client limit queues at connect rather than running.
   workers: maxClients,
   reporter: "list",
   projects: [
@@ -50,14 +49,12 @@ export default defineConfig({
     ...createCrossEngineProjects(local.compat, SITE_USE, AFTER_ORIGIN),
     createWorkerdProject({ testDir: "./tests/workerd" }),
   ],
-  // Each workerd spec serves its own Worker through `serveWorker`, so a run of that project alone has no use for the shared dev servers.
   ...(isWorkerdOnlyRun(process.argv)
     ? {}
     : {
-        // Runs after `webServer` starts, so it migrates and seeds the state the server just cleared; a workerd-only run has neither.
         globalSetup: "./tests/browser/global.setup.ts",
         globalTeardown: "./tests/browser/global.teardown.ts",
-        // Each a TCP probe on its origin's port, not `url`: playwright's readiness fetch ignores `NO_PROXY` and would go to the egress proxy.
+        // A TCP probe, not `url`: playwright's readiness fetch ignores `NO_PROXY` and would go to the egress proxy.
         webServer: local.webServer.map((server) => ({
           ...server,
           env: { WRANGLER_REGISTRY_PATH: DEV_REGISTRY },

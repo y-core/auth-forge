@@ -7,7 +7,7 @@ function addAccount(email: string, admin: boolean): void {
   runForge(["auth", "user", "add", email, "--tests", "--totp", ...(admin ? ["--admin"] : [])], SEEDED_TOTP_SECRET);
 }
 
-/** Migrates and seeds the state `forge cf dev --tests` serves, which that server cleared when `webServer` started it. */
+/** Seeds after `webServer` starts, because `forge cf dev --tests` clears its state on start. */
 export default function globalSetup(): void {
   runForge(["db", "migrate", "--tests", "--yes"]);
   const { slug, id, name, redirectUri, postLogoutUri } = SEEDED_CLIENT;

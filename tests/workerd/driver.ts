@@ -9,32 +9,30 @@ import { deriveTotpCodes } from "@y-core/forge/testing/totp";
 
 import { fixtures } from "../../src/app/secrets.fixtures";
 
-/** The relying fixture's served name, `<name>-test` because `serveWorker` serves its `env.test`. */
+/** `<name>-test`, because `serveWorker` serves the fixture's `env.test`. */
 export const RELYING = "auth-forge-relying-fixture-test";
-/** The public origin the relying fixture is reached on, which its `redirect_uri` is built from. */
 export const RELYING_ORIGIN = "https://relying.example";
 
 export const APPROVE = "/auth/approve?next=%2Fadmin%2Felevate";
 export const ELEVATE = "/admin/elevate";
 
-// Forge's limiters key on `cf-connecting-ip` and refuse a request without it; `env.test`'s limits leave every case room on one address.
+// Forge's limiters refuse a request without `cf-connecting-ip`.
 const CLIENT_IP = "203.0.113.1";
 
-/** Serves auth-forge through `entry.ts`'s outbound stubs, with the relying fixture beside it binding its back channel, both on https. */
 export function serveAuthForge(): Promise<ServedWorker> {
   return serveWorker({
     config: "./wrangler.jsonc",
     entry: "./tests/workerd/entry.ts",
-    // A relying app's `issuer` is an https origin, and auth-forge's is its served origin.
+    // A relying app's `issuer` is an https origin.
     protocol: "https",
     secrets: { TURNSTILE_SECRET_KEY: "workerd-turnstile-secret" },
     with: [{ config: "./tests/fixtures/relying/wrangler.jsonc", secretsModule: "secrets.ts" }],
   });
 }
 
-/** Where a client sends its requests: a served Worker, by name (the primary when absent), reached on `origin`. */
 export interface ClientAt {
   readonly origin: string;
+  /** The primary Worker when absent. */
   readonly worker?: string | undefined;
 }
 
@@ -43,21 +41,20 @@ interface SendInit {
   readonly body?: URLSearchParams | undefined;
 }
 
-/** A browser's view of one host: it holds the cookies that host sets and sends them back, with that host as the `Origin`. */
 export interface Client {
-  /** Sends `target`, a path on the client's origin or an absolute https URL dispatched to the client's Worker, without following a redirect. */
+  /** Follows no redirect; an absolute `target` still goes to the client's own Worker. */
   readonly send: (target: string, init?: SendInit) => Promise<Response>;
-  /** Asserts `path` answers 200 and reads the first form on it, or the one posting to `action`. */
+  /** Reads the first form on the page, or the one posting to `action`. */
   readonly openForm: (path: string, action?: string) => Promise<{ html: string; action: string; body: URLSearchParams }>;
   readonly submit: (path: string, body: URLSearchParams) => Promise<Response>;
 }
 
-/** Drives the Workers `served` holds, read when each helper is called, so a spec builds it at module scope before `serveWorker` runs. */
+/** `served` is read on each call, so a spec builds the driver before `serveWorker` runs. */
 export function createDriver(served: () => ServedWorker) {
   const authOrigin = () => served().origin;
 
   async function dispatch(url: string, init: RequestInit = {}, worker?: string): Promise<Response> {
-    // Through the harness, which trusts the certificate the Worker is served on, where node's `fetch` refuses it.
+    // The harness trusts the certificate the Worker is served on; node's `fetch` refuses it.
     return (await served()
       .harness.getWorker(worker)
       .fetch(url, { ...init, redirect: "manual" } as never)) as unknown as Response;
@@ -109,7 +106,7 @@ export function createDriver(served: () => ServedWorker) {
   }
 
   async function readMailedCode(email: string): Promise<string> {
-    // The mail is sent after the response, so the spec waits for it rather than reading the outbox once.
+    // The mail is sent after the response.
     for (let attempt = 0; attempt < 50; attempt += 1) {
       const mail = (await drainOutbox()).find((sent) => sent.to === email);
       const code = /code is (\d{6})/.exec(mail?.text ?? "")?.[1];
@@ -136,7 +133,7 @@ export function createDriver(served: () => ServedWorker) {
     const toConfirm = expectRedirect(await client.submit(begin.action, begin.body), 303);
     const enroll = await client.openForm(toConfirm);
     const uri = readAttribute(findElement(enroll.html, "a", 'data-ref="totp-open-app"'), "href").replaceAll("&amp;", "&");
-    // Enrollment spends the earlier step, which leaves the current one for the next sign-in.
+    // Enrollment spends the step it is given, so the previous one leaves the current for the next sign-in.
     const codes = await deriveTotpCodes(uri, Date.now());
     enroll.body.set("code", codes.previous);
     const toRecoveryCodes = expectRedirect(await client.submit(enroll.action, enroll.body), 303);
@@ -170,7 +167,6 @@ export function createDriver(served: () => ServedWorker) {
     return admin;
   }
 
-  // Each record's timestamp is per-run, so it is dropped and a spec asserts the rest whole.
   function readLogRecords(prefix?: string): Record<string, unknown>[] {
     const records = served()
       .harness.getLogs()
@@ -184,7 +180,7 @@ export function createDriver(served: () => ServedWorker) {
   return { openClient, solvedToken, drainOutbox, readMailedCode, settle, approve, claim, elevate, readLogRecords };
 }
 
-/** The named fields of the first form on the page, or the one posting to `action`, with the action it posts to. */
+/** The first form on the page, or the one posting to `action`. */
 export function readForm(html: string, action?: string): { action: string; body: URLSearchParams } {
   const form = findElements(html, "form", action === undefined ? "" : `action="${action}"`)[0] ?? "";
   const body = new URLSearchParams();
@@ -196,13 +192,12 @@ export function readForm(html: string, action?: string): { action: string; body:
   return { action: readAttribute(form, "action").replaceAll("&amp;", "&"), body };
 }
 
-/** Installs forge's relying-side schema, which a relying app's D1 carries beside its own migrations, into `db`. */
 export async function installRelyingSchema(db: D1Database): Promise<void> {
   const schema = readFileSync(createRequire(import.meta.url).resolve("@y-core/forge/auth/relying/schema.sql"), "utf-8");
   await db.prepare(schema.replace(/^--.*$/gm, "")).run();
 }
 
-/** Asserts `res` answers `status` and returns its `location`, empty when it has none. */
+/** Returns the `location`, empty when there is none. */
 export function expectRedirect(res: Response, status: number): string {
   expect(res.status).toBe(status);
   return res.headers.get("location") ?? "";

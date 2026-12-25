@@ -90,7 +90,7 @@ function readMailbox(query: string, headers: Record<string, string>): Promise<Re
 }
 
 async function awaitMailboxFor(email: string): Promise<{ res: Response; messages: MailboxMessage[] }> {
-  // The code is mailed after the response, so the spec polls the mailbox rather than reading it once.
+  // The mail is sent after the response.
   for (let attempt = 0; attempt < 50; attempt += 1) {
     const res = await readMailbox(`?${new URLSearchParams({ to: email }).toString()}`, { authorization: `Bearer ${fixtures.DEV_MAILBOX_TOKEN}` });
     expect(res.status).toBe(200);
@@ -100,6 +100,15 @@ async function awaitMailboxFor(email: string): Promise<{ res: Response; messages
   }
   throw new Error("awaitMailboxFor: no message reached the address");
 }
+
+test("serves the armed build's pages with wrangler's live-reload hash added to script-src", async () => {
+  const res = await openClient("203.0.113.13").send("/auth/signin");
+
+  const scriptSrc = /script-src ([^;]*)/.exec(res.headers.get("content-security-policy") ?? "")?.[1];
+  expect(scriptSrc?.replace(/'nonce-[^']*'/, "'nonce-<nonce>'")).toBe(
+    "'self' 'nonce-<nonce>' https://challenges.cloudflare.com 'sha256-g5a3SrOYIecCloZ8S7M4xdT1pbYi6e7mjHrmwphRxfE='",
+  );
+});
 
 test.describe("GET /__dev/mail in the armed build", () => {
   test("answers the sign-in message mailed to the address in ?to=, whose code the sign-in then accepts", async () => {

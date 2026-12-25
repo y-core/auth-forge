@@ -8,7 +8,7 @@ import { APPROVE, createDriver, ELEVATE, expectRedirect, installRelyingSchema, R
 const ADA_EMAIL = "ada@example.com";
 const BOB_EMAIL = "bob@example.com";
 
-// A 64-hex code of the configured code's shape that is not the configured code.
+// Shaped like the configured code, so only its value is wrong.
 const WRONG_APPROVAL_CODE = "0".repeat(64);
 
 const APPROVAL_REFUSED =
@@ -135,7 +135,7 @@ test.describe("a relying app's sign-in, served with auth-forge", () => {
     expect(toAuthorize.searchParams.get("client_id")).toBe(AUTH_CLIENT_ID);
     expect(toAuthorize.searchParams.get("redirect_uri")).toBe(`${RELYING_ORIGIN}/auth/callback`);
     expect(toAuthorize.searchParams.get("code_challenge_method")).toBe("S256");
-    // RFC 7636 §4.2: an S256 challenge is the unpadded base64url of a SHA-256 digest, 43 characters.
+    // RFC 7636 §4.2: the unpadded base64url of a SHA-256 digest.
     expect(toAuthorize.searchParams.get("code_challenge")).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(toAuthorize.searchParams.get("state")).toMatch(/^[A-Za-z0-9_-]+$/);
     expect(again.searchParams.get("code_challenge")).not.toBe(toAuthorize.searchParams.get("code_challenge"));

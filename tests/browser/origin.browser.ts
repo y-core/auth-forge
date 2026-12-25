@@ -11,7 +11,6 @@ test("auth-forge on its local origin admits its own sign-in form, so the server 
 
   await submitOnceArmed(page, "Send a code");
 
-  // The origin guard compares the form's Origin to SITE_ORIGIN, and refuses any other spelling with 403 before the verify page.
   await expect(
     page,
     `the auth-forge server on ${AUTH_ORIGIN} refused a same-origin form, so it names another SITE_ORIGIN — something else may be listening on its port; stop it and let Playwright start \`forge cf dev --tests\``,

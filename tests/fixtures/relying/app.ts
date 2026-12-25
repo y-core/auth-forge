@@ -17,7 +17,7 @@ import { v } from "@y-core/forge/validation";
 
 import { secrets } from "./secrets";
 
-/** The bindings `wrangler.jsonc` declares; `AUTH` is the service binding to auth-forge's `AuthBackChannel`, not the generated `Fetcher`. */
+/** `AUTH` carries forge's type, not the `Fetcher` wrangler generates. */
 export interface RelyingEnv extends Record<string, unknown> {
   readonly DB: D1DatabaseLike;
   readonly AUTH: AuthBackChannelBinding;
@@ -27,7 +27,7 @@ export interface RelyingEnv extends Record<string, unknown> {
   readonly APP_KEY_ACTIVE: "A" | "B";
   readonly AUTH_CLIENT_SECRET: string;
   readonly AUTH_CLIENT_ID: string;
-  /** Auth-forge's public origin, where a sign-in is sent and the `iss` every callback carries. */
+  /** Auth-forge's public origin, and the `iss` every callback carries. */
   readonly AUTH_ISSUER: string;
 }
 
@@ -43,7 +43,6 @@ const appRing: KeyRingResolver<RelyingEnv> = (env) => importKeyRing(config.get(e
 
 const authRoutes = defineAuthRelyingRoutes("/auth");
 
-/** The fixture's own pages: a public landing, which a sign-out returns to, one page that owes sign-in, and the sign-out form behind it. */
 export const pages = route("/", { home: get("/"), private: get("/private"), account: get("/account") });
 
 function createRelyingKit(env: RelyingEnv): AuthRelyingKit<RelyingEnv> {
@@ -57,18 +56,16 @@ function createRelyingKit(env: RelyingEnv): AuthRelyingKit<RelyingEnv> {
     rateLimit: { binding: "LIMITER" },
     deletions: {
       db: (bindings) => createD1Client(bindings.DB),
-      // The fixture keeps no rows of its own per user, so a deleted account leaves nothing here to remove.
+      // The fixture keeps no rows of its own per user.
       onDeletions: () => undefined,
     },
   });
 }
 
-/** Pulls auth-forge's deletion feed once, as a relying app's cron does. */
 export function syncRelyingDeletions(env: RelyingEnv) {
   return createRelyingKit(env).scheduled(env);
 }
 
-/** A minimal relying app on `createAuthRelying`: the sign-in routes under `/auth`, `/` for anyone, and `/private` and `/account` for a user auth-forge granted. */
 export function createRelyingApp(env: RelyingEnv): Forge<RelyingEnv> {
   const relying = createRelyingKit(env);
   const app = new Forge<RelyingEnv>();
@@ -76,7 +73,6 @@ export function createRelyingApp(env: RelyingEnv): Forge<RelyingEnv> {
     securityHeaders: {},
     trustCfHeaders: true,
     rateLimits: RATELIMITS,
-    // Auth-forge holds what can be revoked, so the fixture's session cookie carries only its own token.
     session: createAnonymousSession<RelyingEnv>({ ring: appRing, storage: "cookie" }),
     csrf: { ring: appRing, subject: "session" },
     contributions: [limiterContribution, relying.contribution],

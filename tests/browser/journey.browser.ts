@@ -77,7 +77,7 @@ test("signs a new visitor up from the relying fixture's /auth/signup through pro
   await page.getByLabel("Email address").fill(email);
   await submitOnceArmed(page, "Create account");
   await expect(page).toHaveURL(/\/auth\/verify\?/);
-  // The fixture's client admits invitees only, and the sign-up has just written the account, so it is granted before /authorize is reached again.
+  // The fixture's client admits invitees only, so the grant comes before /authorize is reached again.
   grantOnFixture(email, "member");
   await confirmMailedCode(page, request, email);
 
@@ -109,7 +109,7 @@ test("signs out of the relying fixture and auth-forge at once with script off, t
 }) => {
   await serveTurnstileStandIn(context);
   await signInThroughFixture(page, journeyAddress(browserName, "leaver"));
-  // The sessions carry over, so only the sign-out runs with script off; the sign-in needs it for Turnstile.
+  // The sign-in needs script for Turnstile, so only the sign-out runs with it off.
   const noScript = await browser.newContext({ storageState: await context.storageState(), javaScriptEnabled: false });
   const refusals = collectFormActionRefusals(noScript);
   const tab = await noScript.newPage();

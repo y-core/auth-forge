@@ -1,2 +1,2 @@
-/** The URL prefix the asset tree is served under, which the asset build and the zone allow-list share. */
+/** Shared by the asset build and the zone allow-list. */
 export const ASSET_PUBLIC_PREFIX = "/assets";
