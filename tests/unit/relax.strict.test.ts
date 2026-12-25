@@ -7,8 +7,7 @@ import { captureLogs } from "@y-core/forge/testing";
 import { configStore } from "../../src/app/config";
 import { devWiring } from "../../src/app/relax.strict";
 import { secrets } from "../../src/app/secrets";
-import type { AppEnv } from "../../src/app/types";
-import { CONFIG_ENV } from "../env";
+import { CONFIG_ENV, createConfigEnv } from "../env";
 
 const CONFIG: MailChannelsConfig = {
   apiKey: "test-mail-api-key",
@@ -32,7 +31,7 @@ function stubFetch(status: number): Posted[] {
   globalThis.fetch = ((input: string, init: RequestInit) => {
     posted.push({ url: input, method: init.method, apiKey: new Headers(init.headers).get("x-api-key") });
     return Promise.resolve(new Response(null, { status }));
-  }) as unknown as typeof fetch;
+  }) as unknown as typeof fetch; // warden-allow forge-consumption-upgrade-cast — a test stub standing in for `fetch`
   return posted;
 }
 
@@ -59,7 +58,7 @@ describe("devWiring (strict) — mail", () => {
     const { channel } = captureLogs();
 
     await devWiring()
-      .mail(configStore.get(CONFIG_ENV as unknown as AppEnv).mail, createLogger("auth", { channels: [channel] }))
+      .mail(configStore.get(createConfigEnv()).mail, createLogger("auth", { channels: [channel] }))
       .send(MESSAGE);
 
     expect(posted.map(({ url, apiKey }) => ({ hostname: new URL(url).hostname, apiKey }))).toEqual([

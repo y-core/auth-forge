@@ -57,6 +57,7 @@ export function createWorkerModule(forge: Forge<AppEnv>, purge: AuthHost["purge"
 
 const workerModule = createWorkerModule(worker.app, worker.purge) satisfies ExportedHandler<AppEnv>;
 
+// warden-allow code-rules-named-exports — the Worker entry, which the runtime reads by its default export
 export default workerModule;
 
 /** The entrypoint a relying app's `AUTH` service binding names. */

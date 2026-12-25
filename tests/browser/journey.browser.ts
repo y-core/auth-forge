@@ -190,6 +190,7 @@ test("enrolls a passkey on auth-forge after signing in from the relying fixture,
   request,
   browserName,
 }) => {
+  // warden-allow apps-testing-split-not-dropped — a one-engine skip that names its task
   test.skip(
     browserName !== "chromium",
     "feat-261212-106: the virtual WebAuthn authenticator is a CDP domain, which Firefox and WebKit do not expose, so no ceremony can be answered",

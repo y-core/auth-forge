@@ -18,6 +18,7 @@
   },
   "preview_urls": false,
   "routes": [],
+  // warden-allow apps-testing-port-in-runner — the app's own dev port, not a browser run's
   "dev": { "ip": "0.0.0.0", "port": 8787, "local_protocol": "https" },
   "observability": { "enabled": true, "head_sampling_rate": 1 },
   "secrets": {

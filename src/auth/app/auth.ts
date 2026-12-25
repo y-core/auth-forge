@@ -28,7 +28,7 @@ import {
   registerAuth,
   resolveAuth,
 } from "@y-core/forge/auth/web";
-import type { AuthBrand, AuthSecondFactorOffers, AuthTurnstileOptions, AuthWebOptions } from "@y-core/forge/auth/web";
+import type { AuthBrand, AuthSecondFactorOffers, AuthWebOptions } from "@y-core/forge/auth/web";
 import type { AppContext } from "@y-core/forge/context";
 import { createLogger } from "@y-core/forge/logging";
 import { createAnonymousSession } from "@y-core/forge/session";
@@ -59,8 +59,12 @@ export interface AuthHost {
 }
 
 const paths = { auth: createAuthPaths(authMap), account: createAuthPaths(accountMap), admin: createAuthPaths(adminMap) };
-const turnstile: AuthTurnstileOptions<AppEnv> = {};
 const brand: AuthBrand = { name: appConfig.site.name };
+
+function openDb(env: AppEnv) {
+  // warden-allow apps-code-review-raw-env — `DB` is a binding, not a secret or a scalar setting
+  return createD1Client(env.DB);
+}
 
 function secondFactorOffers(rpId: DevWiring["passkeyRpId"]): AuthSecondFactorOffers<AppEnv> {
   return {
@@ -78,7 +82,7 @@ function secondFactorOffers(rpId: DevWiring["passkeyRpId"]): AuthSecondFactorOff
 function createAuthPurge(offers: AuthSecondFactorOffers<AppEnv>, logChannels: AppLogChannels): AuthHost["purge"] {
   const factors = listAuthSecondFactorKinds(offers);
   return async (env, at) => {
-    const db = createD1Client(env.DB);
+    const db = openDb(env);
     const logger = createLogger("auth", { channels: logChannels(env) });
     const ephemera = await purgeAuthEphemera(db, at);
     if (!ephemera.ok) throw ephemera.error;
@@ -94,7 +98,7 @@ function createAuthPurge(offers: AuthSecondFactorOffers<AppEnv>, logChannels: Ap
 }
 
 function issuerStores(c: AppContext<AppEnv>): AuthIssuerStores & AuthIssuerAdminStores {
-  const db = createD1Client(c.env.DB);
+  const db = openDb(c.env);
   return {
     clients: createAuthClientStore(db),
     grants: createAuthClientGrantStore(db),
@@ -107,7 +111,7 @@ export function createAuthHost(wiring: Pick<DevWiring, "mail" | "passkeyRpId">, 
   const offers = secondFactorOffers(wiring.passkeyRpId);
   const resolveServices = createAuthRequestServices<AppEnv>({
     auth: { ring: resolveAuthRing },
-    db: (c) => createD1Client(c.env.DB),
+    db: (c) => openDb(c.env),
     notifier: (c) => {
       const config = configStore.get(c.env);
       const logger = createLogger("auth", { channels: logChannels(c.env) });
@@ -124,7 +128,7 @@ export function createAuthHost(wiring: Pick<DevWiring, "mail" | "passkeyRpId">, 
     paths,
     icon: CoreIcon,
     settledPath: paths.account.factors(),
-    turnstile,
+    turnstile: {},
     journey: createAuthIssuerJourney<AppEnv>({ routes: issuerMap, stores: issuerStores }),
     brand,
   };
@@ -141,7 +145,7 @@ export function createAuthHost(wiring: Pick<DevWiring, "mail" | "passkeyRpId">, 
     origin: originPolicy,
     rateLimit: authLimit,
     ring: resolveCsrfRing,
-    turnstile,
+    turnstile: {},
     icon: CoreIcon,
     brand,
   });
@@ -180,7 +184,7 @@ export function createAuthHost(wiring: Pick<DevWiring, "mail" | "passkeyRpId">, 
       registerAuthIssuer(app, issuerMap, { auth: options, stores: issuerStores, publicOrigin: (c) => configStore.get(c.env).site.url.origin });
       registerAuthIssuerAdmin(app, issuerAdminMap, { auth: options, stores: issuerStores });
     },
-    backChannel: createAuthBackChannelService<AppEnv>({ db: (env) => createD1Client(env.DB), services: resolveServices }),
+    backChannel: createAuthBackChannelService<AppEnv>({ db: openDb, services: resolveServices }),
     purge: createAuthPurge(offers, logChannels),
   };
 }

@@ -47,6 +47,7 @@ export default defineConfig({
     { ...createChromiumProject(CHROMIUM_USE, { testMatch: ORIGIN_SPEC }), name: "origin" },
     createChromiumProject(CHROMIUM_USE, AFTER_ORIGIN),
     ...createCrossEngineProjects(local.compat, SITE_USE, AFTER_ORIGIN),
+    // warden-allow apps-testing-browser-dir-name — the Worker-runtime set's directory, not the browser set's
     createWorkerdProject({ testDir: "./tests/workerd" }),
   ],
   ...(isWorkerdOnlyRun(process.argv)

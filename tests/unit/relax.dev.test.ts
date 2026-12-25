@@ -10,7 +10,7 @@ import { configStore, securityHeaders } from "../../src/app/config";
 import { createDevWiring, devWiring } from "../../src/app/relax.dev";
 import { fixtures } from "../../src/app/secrets.fixtures";
 import type { AppEnv } from "../../src/app/types";
-import { CONFIG_ENV } from "../env";
+import { createConfigEnv } from "../env";
 
 const CONFIG: MailChannelsConfig = {
   apiKey: "test-mail-api-key",
@@ -28,7 +28,7 @@ function recordFetches(): string[] {
   globalThis.fetch = ((input: string) => {
     urls.push(input);
     return Promise.resolve(new Response(null, { status: 202 }));
-  }) as unknown as typeof fetch;
+  }) as unknown as typeof fetch; // warden-allow forge-consumption-upgrade-cast — a test stub standing in for `fetch`
   return urls;
 }
 
@@ -37,7 +37,7 @@ afterEach(() => {
 });
 
 function contextServing(origin: string) {
-  return createTestContext<AppEnv>(new Request(origin), { env: { ...CONFIG_ENV, SITE_ORIGIN: origin } as unknown as AppEnv });
+  return createTestContext<AppEnv>(new Request(origin), { env: createConfigEnv({ SITE_ORIGIN: origin }) });
 }
 
 describe("createDevWiring — mail", () => {
@@ -104,12 +104,12 @@ const WRONG_TOKEN = "0".repeat(64);
 const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 function armedEnv(): AppEnv {
-  return { ...CONFIG_ENV, SITE_ORIGIN: "https://example.com" } as unknown as AppEnv;
+  return createConfigEnv({ SITE_ORIGIN: "https://example.com" });
 }
 
 function envWithoutMailboxToken(): AppEnv {
-  const { DEV_MAILBOX_TOKEN: _unset, ...rest } = CONFIG_ENV;
-  return { ...rest, SITE_ORIGIN: "https://example.com" } as unknown as AppEnv;
+  const { DEV_MAILBOX_TOKEN: _unset, ...env } = armedEnv();
+  return env;
 }
 
 async function mountedAfterMailing() {

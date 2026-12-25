@@ -7,14 +7,14 @@ import { createTestContext, findElement, findElements, findTag, readAttributeVal
 
 import type { AppEnv } from "../../src/app/types";
 import { createDocumentShell } from "../../src/views/shell";
-import { CONFIG_ENV } from "../env";
+import { createConfigEnv } from "../env";
 
 const ANNOUNCER =
   '<div data-slot="announcer" data-scope="announcer" class="sr-only"><div data-slot="announcer-polite" aria-live="polite"></div><div data-slot="announcer-assertive" aria-live="assertive"></div></div>';
 
 async function renderSignin(url = "https://example.com/"): Promise<string> {
   const shell = createDocumentShell({ stylesheet: "/assets/css/a.css", script: "/assets/js/b.js" });
-  const c = createTestContext<AppEnv>(new Request(url), { env: CONFIG_ENV as unknown as AppEnv });
+  const c = createTestContext<AppEnv>(new Request(url), { env: createConfigEnv() });
   return render(await shell(c, <p>body</p>, { mount: "auth", page: "signin", meta: { title: "Sign in", robots: "noindex" } }));
 }
 

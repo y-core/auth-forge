@@ -5,16 +5,7 @@ import { AUTH_OTP_GUESS_CEILING } from "@y-core/forge/auth";
 import { createAuthClientGrantStore, createAuthClientStore } from "@y-core/forge/auth/issuer";
 import { FORM_MAX_BYTES_DEFAULT } from "@y-core/forge/form";
 import { createD1Client } from "@y-core/forge/storage/db";
-import {
-  captureLogs,
-  createFakeAuthD1,
-  findElement,
-  findElements,
-  findTag,
-  readAttribute,
-  readAttributeValues,
-  readInnerMarkup,
-} from "@y-core/forge/testing";
+import { captureLogs, findElement, findElements, findTag, readAttribute, readAttributeValues, readInnerMarkup } from "@y-core/forge/testing";
 import { openBunD1 } from "@y-core/forge/testing/d1/bun";
 import type { TestD1 } from "@y-core/forge/testing/d1/bun";
 import { deriveTotpCodes } from "@y-core/forge/testing/totp";
@@ -25,7 +16,8 @@ import type { AppEnv } from "../../src/app/types";
 import { createWorker } from "../../src/worker";
 import { CONFIG_ENV } from "../env";
 import { app } from "./app";
-import { CLIENT_IP, SITE_ORIGIN, createAuthEnv, createLimiters, createMinimumEnv } from "./bindings";
+import { CLIENT_IP, SITE_ORIGIN, createAuthEnv, createFakeFailingD1, createLimiters, createMinimumEnv } from "./bindings";
+import { findLeakedSecrets } from "./logs";
 
 // The PKCE challenge is RFC 7636 Appendix B's.
 const AUTHORIZE =
@@ -253,7 +245,7 @@ function stubNetwork(): void {
 }
 
 function sqliteEnv(): AppEnv {
-  return { ...createMinimumEnv(), ...createLimiters(), DB: db.binding, TURNSTILE_SECRET_KEY: TURNSTILE_SECRET } as unknown as AppEnv;
+  return createMinimumEnv({ ...createLimiters(), DB: db.binding, TURNSTILE_SECRET_KEY: TURNSTILE_SECRET });
 }
 
 async function seedUser(id: string, email: string): Promise<void> {
@@ -511,10 +503,9 @@ describe("administrator approval prompt", () => {
     const approved = await browser.submit(APPROVE, await approvalForm(browser, fixtures.ADMIN_APPROVAL_CODE, solvedToken("approval")));
 
     expect([refused.status, approved.status]).toEqual([422, 303]);
+    // warden-allow apps-code-review-substring-markup — reads an array of log messages, not markup
     expect(capture.records.map((record) => record.message)).toContain("auth.approval.refused");
-    const logged = JSON.stringify(capture.records);
-    expect(logged).not.toContain(WRONG_APPROVAL_CODE);
-    expect(logged).not.toContain(fixtures.ADMIN_APPROVAL_CODE);
+    expect(findLeakedSecrets(capture.records, [WRONG_APPROVAL_CODE, fixtures.ADMIN_APPROVAL_CODE])).toEqual([]);
   });
 });
 
@@ -751,7 +742,9 @@ describe("auth host security headers", () => {
     const first = await browser.send("/auth/signin");
     const second = await browser.send("/auth/signin");
 
+    // warden-allow apps-code-review-substring-markup — reads a nonce, not markup
     expect(nonceOf(first)).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    // warden-allow apps-code-review-substring-markup — reads a nonce, not markup
     expect(nonceOf(second)).toMatch(/^[A-Za-z0-9_-]{22}$/);
     expect(nonceOf(second)).not.toBe(nonceOf(first));
   });
@@ -831,6 +824,7 @@ describe("auth host security headers", () => {
 
     const res = await browser.submit(verify, body);
 
+    // warden-allow apps-code-review-substring-markup — reads an emailed code, not markup
     expect(emailed).toMatch(/^\d{6}$/);
     expect(res.status).toBe(422);
     expect(journeyAppNamesOf(await res.text())).toEqual(["Notes"]);
@@ -1208,9 +1202,8 @@ describe("the email-change link the auth host mails", () => {
     expect((await browser.submit(EMAIL_CHANGE_CONFIRM, await browser.openForm(`${move.pathname}${move.search}`))).status).toBe(200);
 
     expect(await db.rows("SELECT email FROM auth_users")).toEqual([{ email: NEW_ADA_EMAIL }]);
-    const logged = JSON.stringify(capture.records);
     const secrets = [ADA_EMAIL, NEW_ADA_EMAIL, approve.searchParams.get("token") ?? "", move.searchParams.get("token") ?? ""];
-    expect(secrets.filter((secret) => logged.includes(secret))).toEqual([]);
+    expect(findLeakedSecrets(capture.records, secrets)).toEqual([]);
     const confirmPaths = capture.records
       .filter((record) => record.message === "request.completed")
       .map((record) => record.data?.["path"])
@@ -1308,9 +1301,8 @@ describe("the emailed-code unlock link the auth host mails", () => {
     const unlock = await browser.openForm(`${link.pathname}${link.search}`);
     expect(readRedirect(await browser.submit("/auth/unlock", unlock)).query).toEqual({ unlocked: "1" });
 
-    const logged = JSON.stringify(capture.records);
     const secrets = [ADA_EMAIL, ...links.map((mailed) => mailed.searchParams.get("token") ?? "")];
-    expect({ tokens: links.length, logged: secrets.filter((secret) => logged.includes(secret)) }).toEqual({ tokens: 1, logged: [] });
+    expect({ tokens: links.length, logged: findLeakedSecrets(capture.records, secrets) }).toEqual({ tokens: 1, logged: [] });
     const unlockPaths = capture.records
       .filter((record) => record.message === "request.completed")
       .map((record) => record.data?.["path"])
@@ -1886,8 +1878,7 @@ describe("a sign-in or sign-up form left open in a second tab", () => {
 });
 
 function sessionStoreDown(): AppEnv {
-  const DB = createFakeAuthD1([], { failOn: (sql) => (sql.includes("auth_sessions") ? new Error("D1 is unreachable") : null) });
-  return { ...sqliteEnv(), DB } as unknown as AppEnv;
+  return createMinimumEnv({ ...sqliteEnv(), DB: createFakeFailingD1("auth_sessions") });
 }
 
 describe("the auth pages while the session store is down", () => {

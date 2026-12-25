@@ -4,7 +4,7 @@ import { RELYING_CLIENT_ID, RELYING_ORIGIN } from "./hosts";
 export const SEEDED_ENGINES = ["chromium", "firefox", "webkit"] as const;
 
 /** Base32, and a test value only. */
-export const SEEDED_TOTP_SECRET = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
+export const SEEDED_TOTP_SECRET = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"; // warden-allow workers-platform-no-hardcoded-secret — a test account's authenticator secret
 
 /** Spells out forge's TOTP defaults. */
 export const SEEDED_TOTP_URI = `otpauth://totp/seeded?secret=${SEEDED_TOTP_SECRET}&algorithm=SHA1&digits=6&period=30`;

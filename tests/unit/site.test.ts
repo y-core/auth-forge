@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { renderSitemapXml, resolveSiteConfig } from "@y-core/forge/site";
 
+// warden-allow apps-testing-no-config-test — the cases read the built files, and the config is only their input
 import { siteConfig } from "../../config/site.config";
 
 function readBuilt(file: string): string {

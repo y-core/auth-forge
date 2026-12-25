@@ -2,6 +2,7 @@ import { isDevBuildArmed, whenArmed } from "@y-core/forge/relax";
 import { createDevMailbox, createLoggingMailTransport, registerDevMailbox } from "@y-core/forge/services/mail/dev";
 
 import { configStore } from "./config";
+// warden-allow code-rules-import-alias — this module exports its own `devWiring`
 import { devWiring as strictDevWiring } from "./relax.strict";
 import type { DevWiring } from "./types";
 

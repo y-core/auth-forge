@@ -8,7 +8,7 @@ import { AUTH_SECURITY_EVENT_TTL_MS, AUTH_UNVERIFIED_USER_TTL_MS } from "@y-core
 import { createAuthClientStore, createAuthCodeStore } from "@y-core/forge/auth/issuer";
 import { createRouter, Route } from "@y-core/forge/router";
 import { createD1Client } from "@y-core/forge/storage/db";
-import { captureLogs, createFakeAuthD1, createFakeExecutionContext } from "@y-core/forge/testing";
+import { captureLogs, createFakeExecutionContext } from "@y-core/forge/testing";
 import { openBunD1 } from "@y-core/forge/testing/d1/bun";
 import type { TestD1 } from "@y-core/forge/testing/d1/bun";
 import { matchesAllowExpression } from "@y-core/forge/testing/zone";
@@ -18,7 +18,8 @@ import { fixtures } from "../../src/app/secrets.fixtures";
 import type { AppEnv, AppLogChannels } from "../../src/app/types";
 import workerModule, { AuthBackChannel, createWorker, createWorkerModule } from "../../src/worker";
 import { quietChannels } from "./app";
-import { createMinimumEnv } from "./bindings";
+import { createFakeFailingD1, createMinimumEnv } from "./bindings";
+import { findLeakedSecrets } from "./logs";
 
 describe("AuthBackChannel", () => {
   it("exposes exactly the back-channel methods", () => {
@@ -60,8 +61,8 @@ function moduleLoggingTo(channels: AppLogChannels) {
 }
 
 function failingEnv(table: string) {
-  const DB = createFakeAuthD1([], { failOn: (sql) => (sql.includes(table) ? new Error("D1 is unreachable") : null) });
-  return { env: { ...createMinimumEnv(), DB } as unknown as AppEnv, DB };
+  const DB = createFakeFailingD1(table);
+  return { env: createMinimumEnv({ DB }), DB };
 }
 
 describe("GET /__dev/mail on the strict wiring", () => {
@@ -98,7 +99,7 @@ describe("scheduled", () => {
   beforeEach(() => db.reset());
 
   function sqliteEnv(): AppEnv {
-    return { ...createMinimumEnv(), DB: db.binding } as unknown as AppEnv;
+    return createMinimumEnv({ DB: db.binding });
   }
 
   async function issueCode(): Promise<void> {
@@ -170,8 +171,7 @@ describe("scheduled", () => {
     expect(await db.rows("SELECT email FROM auth_users")).toEqual([]);
     expect(await db.rows("SELECT key FROM auth_challenges")).toEqual([]);
     expect(capture.records.map((record) => record.message)).toEqual(["auth.purge.ephemera", "auth.purge.totp", "auth.purge.clientEvents"]);
-    const logged = JSON.stringify(capture.records);
-    expect([STALE_EMAIL, CODE].filter((secret) => logged.includes(secret))).toEqual([]);
+    expect(findLeakedSecrets(capture.records, [STALE_EMAIL, CODE])).toEqual([]);
   });
 
   it("throws when the store fails the expired-row purge, never reaching the authenticator-secret purge", async () => {
@@ -182,6 +182,7 @@ describe("scheduled", () => {
       code: "unavailable",
       message: 'auth store unavailable during "ephemera.purge.challenges"',
     });
+    // warden-allow apps-code-review-substring-markup — reads SQL, not markup
     expect(DB.calls.filter((call) => call.sql.includes("auth_factors"))).toEqual([]);
   });
 
@@ -193,6 +194,7 @@ describe("scheduled", () => {
       code: "unavailable",
       message: 'auth store unavailable during "factors.purgeStaleTotpSecrets"',
     });
+    // warden-allow apps-code-review-substring-markup — reads SQL, not markup
     expect(DB.calls.filter((call) => call.sql.includes("auth_client_events"))).toEqual([]);
   });
 

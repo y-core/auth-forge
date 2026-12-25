@@ -1,4 +1,5 @@
 import type { Forge, MiddlewareCsrfPolicy } from "@y-core/forge/app";
+// warden-allow code-rules-import-alias — this module exports its own `AppContext`
 import type { AppContext as ForgeAppContext } from "@y-core/forge/context";
 import type { LogChannel, Logger } from "@y-core/forge/logging";
 import type { SecurityHeadersOptions } from "@y-core/forge/security";

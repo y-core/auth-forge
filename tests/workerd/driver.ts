@@ -57,7 +57,7 @@ export function createDriver(served: () => ServedWorker) {
     // The harness trusts the certificate the Worker is served on; node's `fetch` refuses it.
     return (await served()
       .harness.getWorker(worker)
-      .fetch(url, { ...init, redirect: "manual" } as never)) as unknown as Response;
+      .fetch(url, { ...init, redirect: "manual" } as never)) as unknown as Response; // warden-allow forge-consumption-upgrade-cast — the harness types its own `Response`, not the runtime's
   }
 
   function openClient(at: ClientAt = { origin: authOrigin() }): Client {

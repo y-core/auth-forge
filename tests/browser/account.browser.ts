@@ -77,6 +77,7 @@ test("links the account hub back to the app a visit named, on that visit and on 
 });
 
 test("links a passkey's own page and its rename page up to the passkeys page", async ({ page, request, browserName }) => {
+  // warden-allow apps-testing-split-not-dropped — a one-engine skip that names its task
   test.skip(
     browserName !== "chromium",
     "feat-261212-106: the virtual WebAuthn authenticator is a CDP domain, which Firefox and WebKit do not expose, so no passkey can be enrolled",
