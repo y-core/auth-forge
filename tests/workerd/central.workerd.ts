@@ -107,11 +107,7 @@ async function adminPost(page: string, action: string, fields: Record<string, st
 
 async function removeAccount(email: string): Promise<Response> {
   const id = await accountIdOf(email);
-  const page = await admin.send(`/admin/users/${id}`);
-  const remove = `/admin/users/${id}/remove`;
-  // The deletion form posts through htmx, so it carries `hx-post` and no `action`.
-  const form = findElements(await page.text(), "form", `hx-post="${remove}"`)[0] ?? "";
-  return admin.submit(remove, readForm(form).body);
+  return adminPost(`/admin/users/${id}`, `/admin/users/${id}/remove`);
 }
 
 function relyingBinding(env: Record<string, unknown>): AuthBackChannelBinding {

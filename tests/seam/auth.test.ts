@@ -676,16 +676,21 @@ async function signIn(browser: Browser): Promise<void> {
   expect((await browser.submit("/auth/enroll/totp", confirm)).headers.get("location")).toBe("/account/recovery-codes");
 }
 
-async function registerNotesFor(userId: string, callback = CALLBACK, postLogoutUris: readonly string[] = []): Promise<string> {
-  const client = createD1Client(db.binding);
-  const created = await createAuthClientStore(client).create(
-    { slug: "notes", name: "Notes", redirectUris: [callback], postLogoutUris, secretHash: new Uint8Array(32), access: { policy: "invite" } },
+async function registerNotes(callback = CALLBACK, postLogoutUris: readonly string[] = [], id?: string): Promise<string> {
+  const created = await createAuthClientStore(createD1Client(db.binding)).create(
+    { id, slug: "notes", name: "Notes", redirectUris: [callback], postLogoutUris, secretHash: new Uint8Array(32), access: { policy: "invite" } },
     { at: Date.now(), adminId: null },
   );
   if (!created.ok) throw created.error;
-  const granted = await createAuthClientGrantStore(client).put({ userId, clientId: created.data.id }, "member", { at: Date.now(), adminId: null });
-  if (!granted.ok) throw granted.error;
   return created.data.id;
+}
+
+async function registerNotesFor(userId: string, callback = CALLBACK, postLogoutUris: readonly string[] = []): Promise<string> {
+  const clientId = await registerNotes(callback, postLogoutUris);
+  const grants = createAuthClientGrantStore(createD1Client(db.binding));
+  const granted = await grants.put({ userId, clientId }, "member", { at: Date.now(), adminId: null });
+  if (!granted.ok) throw granted.error;
+  return clientId;
 }
 
 function authorizePath(clientId: string, redirectUri = CALLBACK): string {
@@ -1313,6 +1318,7 @@ describe("the emailed-code unlock link the auth host mails", () => {
 
 const BOB_ID = "01890a5d-ac96-774b-bcce-b302099a8059";
 const BOB_EMAIL = "bob@example.com";
+const GRACE_EMAIL = "grace@example.com";
 
 interface AdminWrite {
   readonly label: string;
@@ -1335,6 +1341,21 @@ async function lockBobsAuthenticator(): Promise<void> {
   await db.binding.exec(
     `INSERT INTO auth_factors (id, user_id, kind, failed_attempts, confirmed_at, created_at, updated_at, failed_total, locked_at)
      VALUES (randomblob(16), unhex('${BOB_ID.replaceAll("-", "")}'), 'totp-app', 5, ${now}, ${now}, ${now}, 5, ${now})`,
+  );
+}
+
+const NOTES_ID = "01890a5d-ac96-774b-bcce-b302099a8062";
+
+async function enterAsAdminOfNotes(browser: Browser): Promise<void> {
+  await enterAsAdmin(browser);
+  await registerNotes(CALLBACK, [], NOTES_ID);
+}
+
+async function seedBobsSession(): Promise<void> {
+  const now = Date.now();
+  await db.binding.exec(
+    `INSERT INTO auth_sessions (id, token_hash, user_id, signed_in_at, last_seen_at, expires_at)
+     VALUES (randomblob(16), randomblob(32), unhex('${BOB_ID.replaceAll("-", "")}'), ${now}, ${now}, ${now + 3_600_000})`,
   );
 }
 
@@ -1378,6 +1399,39 @@ const ADMIN_WRITES: readonly AdminWrite[] = [
     },
     passed: { status: 200, location: null },
     written: () => db.rows("SELECT slug FROM auth_clients"),
+  },
+  {
+    label: "session ending",
+    enter: async (browser) => {
+      await enterAsAdmin(browser);
+      await seedBobsSession();
+    },
+    page: `/admin/users/${BOB_ID}/edit`,
+    action: `/admin/users/${BOB_ID}/sessions/revoke`,
+    fill: () => undefined,
+    passed: { status: 303, location: `/admin/users/${BOB_ID}/edit` },
+    written: () => db.rows(`SELECT hex(id) AS id FROM auth_sessions WHERE user_id = unhex('${BOB_ID.replaceAll("-", "")}')`),
+  },
+  {
+    label: "invitation",
+    enter: enterAsAdminOfNotes,
+    page: `/admin/clients/${NOTES_ID}/members`,
+    action: `/admin/clients/${NOTES_ID}/members`,
+    fill: (body) => {
+      body.set("email", GRACE_EMAIL);
+      body.set("role", "editor");
+    },
+    passed: { status: 303, location: `/admin/clients/${NOTES_ID}/members` },
+    written: () => db.rows("SELECT email_key, role FROM auth_client_invitations"),
+  },
+  {
+    label: "role-list save",
+    enter: enterAsAdminOfNotes,
+    page: `/admin/clients/${NOTES_ID}`,
+    action: `/admin/clients/${NOTES_ID}/roles`,
+    fill: (body) => body.set("roles", "member\neditor"),
+    passed: { status: 303, location: `/admin/clients/${NOTES_ID}` },
+    written: () => db.rows("SELECT roles FROM auth_clients"),
   },
 ];
 
@@ -1476,6 +1530,93 @@ describe("the admin groups' guards", () => {
     expect(statuses).toEqual([...repeated(200, 30), 429]);
     expect(last.headers.get("retry-after")).toBe("60");
     expect(await last.text()).toBe("Too many requests. Please try again later.");
+  });
+});
+
+const CONSOLE_PAGES = [
+  ["/admin", "Overview"],
+  ["/admin/users", "Users"],
+  [`/admin/users/${BOB_ID}`, "Users"],
+  ["/admin/clients", "Apps"],
+  ["/admin/sessions", "Sessions"],
+  ["/admin/activity", "Activity"],
+] as const;
+
+function navItemsOf(html: string): { label: string; href: string; current: boolean }[] {
+  return findElements(html, "a", 'data-slot="navbar-link"').map((link) => ({
+    label: readInnerMarkup(link).replace(/<[^>]*>/g, ""),
+    href: readAttribute(link, "href"),
+    current: / aria-current="page"/.test(link),
+  }));
+}
+
+describe("the admin console", () => {
+  beforeAll(async () => {
+    db = await openBunD1();
+  });
+
+  afterAll(() => db.dispose());
+
+  beforeEach(async () => {
+    await db.reset();
+    await seedAda();
+    createFakeNetwork();
+  });
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    expect(unexpected).toEqual([]);
+  });
+
+  it.each(CONSOLE_PAGES)("serves GET %s to an administrator under the navigation bar with %s current", async (path, current) => {
+    const browser = openBrowser(sqliteEnv());
+    await enterAsAdmin(browser);
+
+    const res = await browser.send(path);
+
+    expect(res.status).toBe(200);
+    expect(navItemsOf(await res.text())).toEqual(
+      [
+        { label: "Overview", href: "/admin" },
+        { label: "Users", href: "/admin/users" },
+        { label: "Apps", href: "/admin/clients" },
+        { label: "Sessions", href: "/admin/sessions" },
+        { label: "Activity", href: "/admin/activity" },
+      ].map((item) => ({ ...item, current: item.label === current })),
+    );
+  });
+
+  it.each(CONSOLE_PAGES)("refuses a signed-in GET %s by an account that is no administrator with 403", async (path) => {
+    const browser = openBrowser(sqliteEnv());
+    await seedUser(BOB_ID, BOB_EMAIL);
+    await signIn(browser);
+
+    const res = await browser.send(path);
+
+    expect(res.status).toBe(403);
+    expect(await res.text()).toBe("Forbidden");
+  });
+
+  it.each(CONSOLE_PAGES)("redirects an anonymous GET %s to sign-in with next naming it", async (path) => {
+    expect(readRedirect(await openBrowser(sqliteEnv()).send(path))).toEqual({
+      status: 302,
+      origin: "https://location.invalid",
+      pathname: "/auth/signin",
+      query: { next: path },
+    });
+  });
+
+  it("serves GET /admin/elevate without the navigation bar to an account that is no administrator, once approved", async () => {
+    const browser = openBrowser(sqliteEnv());
+    await signIn(browser);
+    await browser.submit(APPROVE, await approvalForm(browser, fixtures.ADMIN_APPROVAL_CODE, solvedToken("approval")));
+
+    const res = await browser.send(ELEVATE);
+
+    const html = await res.text();
+    expect(res.status).toBe(200);
+    expect(readAttribute(findElement(html, "form", `action="${ELEVATE}"`), "method")).toBe("post");
+    expect(navItemsOf(html)).toEqual([]);
   });
 });
 
@@ -1677,7 +1818,6 @@ describe("the relying app's theme hint", () => {
 
 const SETTLED_PATH = "/account/factors";
 const ACCOUNT_HOME = "/account";
-const GRACE_EMAIL = "grace@example.com";
 
 const ENTRY_PAGES = [
   ["sign-in", "/auth/signin", "auth-signin"],

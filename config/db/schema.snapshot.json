@@ -1,8 +1,8 @@
 {
   "version": 6,
   "desired": {
-    "@y-core/forge/auth/schema.sql": "76f50a113d1f8f34932347fa2589366f1950161628d5a6d1fa5a4ecf7abaa0e6",
-    "@y-core/forge/auth/issuer/schema.sql": "e86176c8a3664b8e61622d215a48e93a3ba8d7d156346478df7bc32a98eacee6"
+    "@y-core/forge/auth/schema.sql": "ae6ff02907e1f2bc0ed54f7a16d0f66aaaf9ffa16bc1b21f2ca1d56cb7f66efe",
+    "@y-core/forge/auth/issuer/schema.sql": "ad6b47606e38870fd4d9a1974ff86e16b286311e7a57f98798e973b5dea029bc"
   },
   "declared": {
     "@y-core/forge/auth/schema.sql": [
@@ -16,6 +16,7 @@
       "auth_credentials_credential_id",
       "auth_credentials_user_id",
       "auth_factors",
+      "auth_factors_failed",
       "auth_factors_user_kind",
       "auth_identity_links",
       "auth_identity_links_provider_subject",
@@ -23,27 +24,36 @@
       "auth_nonces",
       "auth_nonces_expires_at",
       "auth_otp_budget",
+      "auth_otp_budget_failed",
       "auth_otp_state",
       "auth_recovery_codes",
       "auth_recovery_codes_user_hash",
       "auth_security_events",
+      "auth_security_events_admin",
       "auth_security_events_user_id",
       "auth_sessions",
       "auth_sessions_expires_at",
       "auth_sessions_user_id",
       "auth_user_tombstones",
+      "auth_user_tombstones_admin",
       "auth_users",
-      "auth_users_active_admin",
+      "auth_users_admin",
+      "auth_users_deactivated",
       "auth_users_email_key",
       "auth_users_tombstone",
+      "auth_users_unverified",
       "auth_users_unverified_created_at",
       "auth_users_webauthn_id"
     ],
     "@y-core/forge/auth/issuer/schema.sql": [
       "auth_client_events",
+      "auth_client_events_admin",
       "auth_client_events_client_id",
       "auth_client_grants",
       "auth_client_grants_client_id",
+      "auth_client_invitations",
+      "auth_client_invitations_client_id",
+      "auth_client_invitations_expires_at",
       "auth_client_sessions",
       "auth_client_sessions_client_id",
       "auth_client_sessions_id",
@@ -52,5 +62,5 @@
       "auth_clients_slug"
     ]
   },
-  "migrationsDigest": "122f2eb159c35ca63a13b4004a9de20e6d943c9b2019a15134d80f2919291c17"
+  "migrationsDigest": "73657b3a1aa40d5e9ba9acb2a38b540c2f187ca9766c314bc5d52048df357f28"
 }

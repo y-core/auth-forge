@@ -92,9 +92,9 @@ dev README, "The dev mailbox").
 
 ## 6. Hourly purge of expired auth rows
 
-**The auth host shall run its scheduled handler hourly, calling `purgeAuthEphemera`, `purgeStaleTotpSecrets` and `purgeAuthClientEvents`.** An
-hourly cadence is enough, because every read checks a challenge's, nonce's or session's expiry against the clock. What each call deletes, and how
-long it keeps a row, is in that function's TSDoc and its options'.
+**The auth host shall run its scheduled handler hourly, calling `purgeAuthEphemera`, `purgeStaleTotpSecrets`, `purgeAuthClientEvents` and
+`purgeAuthClientInvitations`.** An hourly cadence is enough, because every read checks a challenge's, nonce's, session's or invitation's expiry
+against the clock. What each call deletes, and how long it keeps a row, is in that function's TSDoc and its options'.
 
 **A failed purge shall not stop the ones after it.** Each deletes rows of its own, so one fault would otherwise hold back every later deletion.
 `tests/seam/worker.test.ts` › `scheduled` asserts it.

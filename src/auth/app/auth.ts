@@ -5,12 +5,17 @@ import {
   createAuthBackChannelService,
   createAuthClientEventStore,
   createAuthClientGrantStore,
+  createAuthClientInvitationStore,
   createAuthClientStore,
   createAuthCodeStore,
   createAuthIssuerAdminGuards,
+  createAuthIssuerConsole,
+  createAuthIssuerConsoleStore,
   createAuthIssuerGuards,
   createAuthIssuerJourney,
+  createAuthUserTombstoneStore,
   purgeAuthClientEvents,
+  purgeAuthClientInvitations,
   registerAuthIssuer,
   registerAuthIssuerAdmin,
 } from "@y-core/forge/auth/issuer";
@@ -89,6 +94,7 @@ function createAuthPurge(offers: AuthSecondFactorOffers<AppEnv>, logChannels: Ap
       "auth.purge.ephemera": () => purgeAuthEphemera(db, at),
       "auth.purge.totp": async () => purgeStaleTotpSecrets(db, at, { keys: await resolveAuthRing(env), idleForMs: TOTP_SECRET_IDLE_MS, factors }),
       "auth.purge.clientEvents": () => purgeAuthClientEvents(db, at),
+      "auth.purge.invitations": () => purgeAuthClientInvitations(db, at),
     };
     const failures: { stage: string; error: unknown }[] = [];
     try {
@@ -126,14 +132,9 @@ function createAuthHealthChecks(): AuthHost["healthChecks"] {
   };
 }
 
-function issuerStores(c: AppContext<AppEnv>): AuthIssuerStores & AuthIssuerAdminStores {
+function issuerStores(c: AppContext<AppEnv>): AuthIssuerStores & Pick<AuthIssuerAdminStores, "clients" | "grants"> {
   const db = openDb(c.env);
-  return {
-    clients: createAuthClientStore(db),
-    grants: createAuthClientGrantStore(db),
-    codes: createAuthCodeStore(db),
-    events: createAuthClientEventStore(db),
-  };
+  return { clients: createAuthClientStore(db), grants: createAuthClientGrantStore(db), codes: createAuthCodeStore(db) };
 }
 
 export function createAuthHost(wiring: Pick<DevWiring, "mail" | "passkeyRpId">, logChannels: AppLogChannels): AuthHost {
@@ -152,6 +153,17 @@ export function createAuthHost(wiring: Pick<DevWiring, "mail" | "passkeyRpId">, 
     unlockUrl: (c, token) => `${configStore.get(c.env).site.url.origin}${paths.auth.unlock(null, { searchParams: { token } })}`,
     secondFactors: offers,
   });
+  const consoleStore = (c: AppContext<AppEnv>) => createAuthIssuerConsoleStore(openDb(c.env), resolveServices);
+  const issuerAdminStores = (c: AppContext<AppEnv>): AuthIssuerAdminStores => {
+    const db = openDb(c.env);
+    return {
+      ...issuerStores(c),
+      invitations: createAuthClientInvitationStore(db),
+      events: createAuthClientEventStore(db),
+      tombstones: createAuthUserTombstoneStore(db),
+      console: consoleStore(c),
+    };
+  };
   const options: AuthWebOptions<AppEnv> = {
     resolveServices,
     paths,
@@ -159,6 +171,7 @@ export function createAuthHost(wiring: Pick<DevWiring, "mail" | "passkeyRpId">, 
     settledPath: paths.account.factors(),
     turnstile: {},
     journey: createAuthIssuerJourney<AppEnv>({ routes: issuerMap, stores: issuerStores }),
+    console: createAuthIssuerConsole<AppEnv>({ routes: issuerAdminMap, paths, store: consoleStore, icon: CoreIcon }),
     brand,
   };
   const identity = { services: resolveServices, signinPath: paths.auth.signin() };
@@ -211,7 +224,7 @@ export function createAuthHost(wiring: Pick<DevWiring, "mail" | "passkeyRpId">, 
       registerAccount(app, accountMap, options);
       registerAdmin(app, adminMap, options);
       registerAuthIssuer(app, issuerMap, { auth: options, stores: issuerStores, publicOrigin: (c) => configStore.get(c.env).site.url.origin });
-      registerAuthIssuerAdmin(app, issuerAdminMap, { auth: options, stores: issuerStores });
+      registerAuthIssuerAdmin(app, issuerAdminMap, { auth: options, stores: issuerAdminStores, icon: CoreIcon });
     },
     backChannel: createAuthBackChannelService<AppEnv>({ db: openDb, services: resolveServices }),
     healthChecks: createAuthHealthChecks(),

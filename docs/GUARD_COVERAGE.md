@@ -65,7 +65,7 @@ This repository's suites are in `tests/seam/auth.test.ts`, and forge's in `/src/
 ## 4. Admin groups under `/admin`
 
 The groups are `admin` in `createAuthGuards` and the one `createAuthIssuerAdminGuards` builds. `the admin groups' guards` is in
-`tests/seam/auth.test.ts` and drives one write per group. `the first administrator, through the approval code` is in
+`tests/seam/auth.test.ts`. `the first administrator, through the approval code` is in
 `tests/workerd/auth.workerd.ts`. Forge's suites are in `/src/forge/src/auth/`.
 
 | Row | Positive case | Negative case |

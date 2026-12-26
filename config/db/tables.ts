@@ -35,6 +35,16 @@ export interface AuthClientGrantsRow {
   updated_at: number;
 }
 
+export interface AuthClientInvitationsRow {
+  id: number[];
+  client_id: number[];
+  email_key: string;
+  role: string;
+  admin_id: number[] | null;
+  created_at: number;
+  expires_at: number;
+}
+
 export interface AuthClientSessionsRow {
   id: number[];
   token_hash: number[];
@@ -55,6 +65,7 @@ export interface AuthClientsRow {
   disabled_at: number | null;
   access_policy: string;
   default_role: string | null;
+  roles: string;
   created_at: number;
   updated_at: number;
 }
@@ -156,6 +167,7 @@ export interface AuthUserTombstonesRow {
   seq: number;
   user_id: number[];
   deleted_at: number;
+  admin_id: number[] | null;
 }
 
 export interface AuthUsersRow {
@@ -176,6 +188,7 @@ export interface Tables {
   auth_challenges: AuthChallengesRow;
   auth_client_events: AuthClientEventsRow;
   auth_client_grants: AuthClientGrantsRow;
+  auth_client_invitations: AuthClientInvitationsRow;
   auth_client_sessions: AuthClientSessionsRow;
   auth_clients: AuthClientsRow;
   auth_credentials: AuthCredentialsRow;

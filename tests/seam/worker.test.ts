@@ -5,7 +5,12 @@ import { fileURLToPath } from "node:url";
 
 import { Forge } from "@y-core/forge/app";
 import { AUTH_SECURITY_EVENT_TTL_MS, AUTH_UNVERIFIED_USER_TTL_MS } from "@y-core/forge/auth";
-import { createAuthClientStore, createAuthCodeStore } from "@y-core/forge/auth/issuer";
+import {
+  AUTH_CLIENT_INVITATION_TTL_MS,
+  createAuthClientInvitationStore,
+  createAuthClientStore,
+  createAuthCodeStore,
+} from "@y-core/forge/auth/issuer";
 import type { LogChannel } from "@y-core/forge/logging";
 import { createRouter, Route } from "@y-core/forge/router";
 import { createD1Client } from "@y-core/forge/storage/db";
@@ -116,7 +121,7 @@ describe("scheduled", () => {
     if (!put.ok) throw put.error;
   }
 
-  async function registerClient(): Promise<void> {
+  async function registerClient(): Promise<string> {
     const created = await createAuthClientStore(createD1Client(db.binding)).create(
       {
         slug: "notes",
@@ -129,6 +134,12 @@ describe("scheduled", () => {
       { at: Date.now(), adminId: null },
     );
     if (!created.ok) throw created.error;
+    return created.data.id;
+  }
+
+  async function invite(clientId: string, email: string, at: number): Promise<void> {
+    const invited = await createAuthClientInvitationStore(createD1Client(db.binding)).invite({ clientId, email }, "member", { at, adminId: null });
+    if (!invited.ok) throw invited.error;
   }
 
   it("deletes an authorization code lapsed by the trigger's scheduled time, keeping a challenge still live then", async () => {
@@ -160,7 +171,7 @@ describe("scheduled", () => {
     expect(await db.rows("SELECT action FROM auth_client_events")).toEqual([{ action: "client-created" }]);
   });
 
-  it("logs all three purges carrying neither the address nor the code of what it deleted (BOUNDARIES §4a)", async () => {
+  it("logs all four purges carrying neither the address nor the code of what it deleted (BOUNDARIES §4a)", async () => {
     const created = Date.now() - AUTH_UNVERIFIED_USER_TTL_MS - 1;
     await db.binding.exec(
       `INSERT INTO auth_users (id, email, email_key, email_verified_at, is_admin, created_at, updated_at)
@@ -173,11 +184,16 @@ describe("scheduled", () => {
 
     expect(await db.rows("SELECT email FROM auth_users")).toEqual([]);
     expect(await db.rows("SELECT key FROM auth_challenges")).toEqual([]);
-    expect(capture.records.map((record) => record.message)).toEqual(["auth.purge.ephemera", "auth.purge.totp", "auth.purge.clientEvents"]);
+    expect(capture.records.map((record) => record.message)).toEqual([
+      "auth.purge.ephemera",
+      "auth.purge.totp",
+      "auth.purge.clientEvents",
+      "auth.purge.invitations",
+    ]);
     expect(findLeakedSecrets(capture.records, [STALE_EMAIL, CODE])).toEqual([]);
   });
 
-  it("throws when the store fails the expired-row purge, after running and logging the two later purges", async () => {
+  it("throws when the store fails the expired-row purge, after running and logging the three later purges", async () => {
     const { env } = failingEnv("auth_challenges");
     const capture = captureLogs();
 
@@ -186,10 +202,15 @@ describe("scheduled", () => {
       code: "unavailable",
       message: 'auth store unavailable during "ephemera.purge.challenges"',
     });
-    expect(capture.records.map((record) => record.message)).toEqual(["auth.purge.failed", "auth.purge.totp", "auth.purge.clientEvents"]);
+    expect(capture.records.map((record) => record.message)).toEqual([
+      "auth.purge.failed",
+      "auth.purge.totp",
+      "auth.purge.clientEvents",
+      "auth.purge.invitations",
+    ]);
   });
 
-  it("throws when the store fails the authenticator-secret purge, after running and logging the other two", async () => {
+  it("throws when the store fails the authenticator-secret purge, after running and logging the other three", async () => {
     const { env } = failingEnv("auth_factors");
     const capture = captureLogs();
 
@@ -198,18 +219,28 @@ describe("scheduled", () => {
       code: "unavailable",
       message: 'auth store unavailable during "factors.purgeStaleTotpSecrets"',
     });
-    expect(capture.records.map((record) => record.message)).toEqual(["auth.purge.ephemera", "auth.purge.failed", "auth.purge.clientEvents"]);
+    expect(capture.records.map((record) => record.message)).toEqual([
+      "auth.purge.ephemera",
+      "auth.purge.failed",
+      "auth.purge.clientEvents",
+      "auth.purge.invitations",
+    ]);
   });
 
-  it("runs the client-event purge when the auth key ring cannot be resolved, then throws", async () => {
+  it("runs the client-event and invitation purges when the auth key ring cannot be resolved, then throws", async () => {
     const env = createMinimumEnv({ DB: db.binding, AUTH_KEY_A: "not-a-key" });
     const capture = captureLogs();
 
     await expect(moduleLoggingTo(() => [capture.channel]).scheduled(triggerAt(Date.now()), env)).rejects.toThrow();
-    expect(capture.records.map((record) => record.message)).toEqual(["auth.purge.ephemera", "auth.purge.failed", "auth.purge.clientEvents"]);
+    expect(capture.records.map((record) => record.message)).toEqual([
+      "auth.purge.ephemera",
+      "auth.purge.failed",
+      "auth.purge.clientEvents",
+      "auth.purge.invitations",
+    ]);
   });
 
-  it("throws one AggregateError naming each failed purge, and logs each failure by its operation and reason, when the store fails all three", async () => {
+  it("throws one AggregateError naming each failed purge, and logs each failure by its operation and reason, when the store fails all four", async () => {
     const { env } = failingEnv("");
     const capture = captureLogs();
 
@@ -218,8 +249,13 @@ describe("scheduled", () => {
       .catch((error: unknown) => error);
 
     expect(thrown).toBeInstanceOf(AggregateError);
-    expect(thrown).toMatchObject({ message: "failed: auth.purge.ephemera, auth.purge.totp, auth.purge.clientEvents" });
-    expect((thrown as AggregateError).errors.map((error: Error) => error.name)).toEqual(["AuthStoreError", "AuthStoreError", "AuthStoreError"]);
+    expect(thrown).toMatchObject({ message: "failed: auth.purge.ephemera, auth.purge.totp, auth.purge.clientEvents, auth.purge.invitations" });
+    expect((thrown as AggregateError).errors.map((error: Error) => error.name)).toEqual([
+      "AuthStoreError",
+      "AuthStoreError",
+      "AuthStoreError",
+      "AuthStoreError",
+    ]);
     expect(capture.records).toMatchObject([
       {
         level: "error",
@@ -236,6 +272,11 @@ describe("scheduled", () => {
         message: "auth.purge.failed",
         data: { stage: "auth.purge.clientEvents", type: "AuthStoreError", operation: "clientEvents.purge", reason: "unavailable" },
       },
+      {
+        level: "error",
+        message: "auth.purge.failed",
+        data: { stage: "auth.purge.invitations", type: "AuthStoreError", operation: "clientInvitations.purge", reason: "unavailable" },
+      },
     ]);
   });
 
@@ -250,7 +291,7 @@ describe("scheduled", () => {
     };
 
     await expect(moduleLoggingTo(() => [lateChannel]).scheduled(triggerAt(Date.now()), env)).rejects.toThrow();
-    expect(landed).toEqual(["auth.purge.failed", "auth.purge.totp", "auth.purge.clientEvents"]);
+    expect(landed).toEqual(["auth.purge.failed", "auth.purge.totp", "auth.purge.clientEvents", "auth.purge.invitations"]);
   });
 
   it("deletes an authenticator secret sealed under a retired key and idle for 90 days, keeping one idle for less", async () => {
@@ -277,7 +318,7 @@ describe("scheduled", () => {
     expect(await db.rows("SELECT lower(hex(id)) AS id FROM auth_factors")).toEqual([{ id: recent }]);
   });
 
-  it("throws when the store fails the client-event purge, logging the two purges before it", async () => {
+  it("throws when the store fails the client-event purge, after running and logging the other three", async () => {
     const { env } = failingEnv("auth_client_events");
     const capture = captureLogs();
 
@@ -286,7 +327,50 @@ describe("scheduled", () => {
       code: "unavailable",
       message: 'auth store unavailable during "clientEvents.purge"',
     });
-    expect(capture.records.map((record) => record.message)).toEqual(["auth.purge.ephemera", "auth.purge.totp", "auth.purge.failed"]);
+    expect(capture.records.map((record) => record.message)).toEqual([
+      "auth.purge.ephemera",
+      "auth.purge.totp",
+      "auth.purge.failed",
+      "auth.purge.invitations",
+    ]);
+  });
+
+  it("deletes an invitation expired by the trigger's scheduled time, keeping one still live then", async () => {
+    const at = Date.now();
+    const clientId = await registerClient();
+    await invite(clientId, "expired@example.com", at - AUTH_CLIENT_INVITATION_TTL_MS);
+    await invite(clientId, "live@example.com", at - AUTH_CLIENT_INVITATION_TTL_MS + 1);
+
+    await moduleLoggingTo(quietChannels).scheduled(triggerAt(at), sqliteEnv());
+
+    expect(await db.rows("SELECT email_key FROM auth_client_invitations")).toEqual([{ email_key: "live@example.com" }]);
+  });
+
+  it("deletes an expired invitation when the authenticator-secret purge before it fails", async () => {
+    const at = Date.now();
+    await invite(await registerClient(), "expired@example.com", at - AUTH_CLIENT_INVITATION_TTL_MS);
+
+    const run = moduleLoggingTo(quietChannels).scheduled(triggerAt(at), createMinimumEnv({ DB: db.binding, AUTH_KEY_A: "not-a-key" }));
+
+    await expect(run).rejects.toThrow();
+    expect(await db.rows("SELECT email_key FROM auth_client_invitations")).toEqual([]);
+  });
+
+  it("throws when the store fails the invitation purge, after running and logging the three purges before it", async () => {
+    const { env } = failingEnv("auth_client_invitations");
+    const capture = captureLogs();
+
+    await expect(moduleLoggingTo(() => [capture.channel]).scheduled(triggerAt(Date.now()), env)).rejects.toMatchObject({
+      name: "AuthStoreError",
+      code: "unavailable",
+      message: 'auth store unavailable during "clientInvitations.purge"',
+    });
+    expect(capture.records.map((record) => record.message)).toEqual([
+      "auth.purge.ephemera",
+      "auth.purge.totp",
+      "auth.purge.clientEvents",
+      "auth.purge.failed",
+    ]);
   });
 });
 
@@ -311,6 +395,11 @@ function routePatterns(target: unknown): string[] {
   if (target instanceof Route) return [target.pattern.source];
   if (typeof target !== "object" || target === null) return [];
   return Object.values(target).flatMap(routePatterns);
+}
+
+function barePattern(target: MapTarget): string | undefined {
+  if (typeof target === "string") return target;
+  return "source" in target && typeof target.source === "string" ? target.source : undefined;
 }
 
 function requestPath(pattern: string): string {
@@ -365,7 +454,7 @@ async function asyncFilter<T>(items: readonly T[], keep: (item: T) => Promise<bo
 
 describe("the zone allow-list forge plans from the site config", () => {
   const targets = recordMapTargets();
-  const routes = targets.filter((target) => typeof target !== "string");
+  const routes = targets.filter((target) => barePattern(target) === undefined);
   const patterns = routes.flatMap(routePatterns);
   const paths = [...new Set(patterns.map(requestPath))];
   const answered = answeredBy(patterns);
@@ -376,7 +465,7 @@ describe("the zone allow-list forge plans from the site config", () => {
   });
 
   it("maps no route by bare pattern but forge's asset catch-all, which the zone admits by prefix", () => {
-    expect(targets.filter((target) => typeof target === "string")).toEqual(["*"]);
+    expect(targets.map(barePattern).filter((pattern) => pattern !== undefined)).toEqual(["/*"]);
   });
 
   it("finds a route in every map the composition root mounts", () => {
@@ -398,7 +487,7 @@ describe("the zone allow-list forge plans from the site config", () => {
     expect(paths.filter((path) => !matchesAllowExpression(expression, path))).toEqual([]);
   });
 
-  it("refuses a path one segment below a mapped path that no route answers", async () => {
+  it("refuses a path one segment below a mapped path that no route answers, except under the app pages' prefix", async () => {
     const expression = allowedPaths(planned.report);
     const unrouted = await asyncFilter(
       paths.map((path) => `${path}/unrouted`),
@@ -406,7 +495,8 @@ describe("the zone allow-list forge plans from the site config", () => {
     );
 
     expect(unrouted).not.toEqual([]);
-    expect(unrouted.filter((path) => matchesAllowExpression(expression, path))).toEqual([]);
+    const admitted = unrouted.filter((path) => matchesAllowExpression(expression, path));
+    expect(admitted).toEqual(unrouted.filter((path) => path.startsWith("/admin/clients/")));
   });
 
   it("admits the robots.txt and sitemap.xml the site build writes, and no other root file", () => {
