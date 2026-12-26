@@ -188,9 +188,9 @@ const ADA_ID = "01890a5d-ac96-774b-bcce-b302099a8057";
 const ADA_EMAIL = "ada@example.com";
 const CALLBACK = "https://notes.example.test/auth/callback";
 
-const SITE_HOSTNAME = new URL(SITE_ORIGIN).hostname;
+const siteHostname = new URL(SITE_ORIGIN).hostname;
 
-function solvedToken(action: string, hostname = SITE_HOSTNAME): string {
+function solvedToken(action: string, hostname = siteHostname): string {
   return `stand-in:${action}@${hostname}`;
 }
 
@@ -218,7 +218,7 @@ let sent: SentMail[];
 let unexpected: string[];
 const realFetch = globalThis.fetch;
 
-function stubNetwork(): void {
+function createFakeNetwork(): void {
   siteverified = [];
   sent = [];
   unexpected = [];
@@ -326,7 +326,7 @@ describe("Turnstile on the sign-in form", () => {
   beforeEach(async () => {
     await db.reset();
     await seedAda();
-    stubNetwork();
+    createFakeNetwork();
   });
 
   afterEach(() => {
@@ -400,7 +400,7 @@ describe("administrator approval prompt", () => {
 
   beforeEach(async () => {
     await db.reset();
-    stubNetwork();
+    createFakeNetwork();
   });
 
   afterEach(() => {
@@ -531,7 +531,7 @@ describe("administrator approval with no code configured", () => {
   beforeEach(async () => {
     await db.reset();
     await seedAda();
-    stubNetwork();
+    createFakeNetwork();
   });
 
   afterEach(() => {
@@ -609,7 +609,7 @@ describe("administrator approval code length", () => {
 
   beforeEach(async () => {
     await db.reset();
-    stubNetwork();
+    createFakeNetwork();
   });
 
   afterEach(() => {
@@ -700,8 +700,8 @@ function authorizePath(clientId: string, redirectUri = CALLBACK): string {
   return `/authorize?${query.toString()}`;
 }
 
-const NOTES_ORIGIN = new URL(CALLBACK).origin;
-const POST_LOGOUT = `${NOTES_ORIGIN}/signed-out`;
+const notesOrigin = new URL(CALLBACK).origin;
+const POST_LOGOUT = `${notesOrigin}/signed-out`;
 const UNKNOWN_CLIENT_ID = "01890a5d-ac96-774b-bcce-b302099a80ff";
 
 function signoutPath(clientId: string, postLogoutUri: string): string {
@@ -722,7 +722,7 @@ describe("auth host security headers", () => {
   beforeEach(async () => {
     await db.reset();
     await seedAda();
-    stubNetwork();
+    createFakeNetwork();
   });
 
   afterEach(() => {
@@ -773,7 +773,7 @@ describe("auth host security headers", () => {
     const res = await browser.send(signoutPath(clientId, POST_LOGOUT));
 
     expect(res.status).toBe(200);
-    expect(securityHeadersOf(res)).toEqual({ ...EXPECTED_HEADERS, csp: expectedCsp("<nonce>", `'self' ${NOTES_ORIGIN}`) });
+    expect(securityHeadersOf(res)).toEqual({ ...EXPECTED_HEADERS, csp: expectedCsp("<nonce>", `'self' ${notesOrigin}`) });
   });
 
   it("refuses GET /signout naming a post-logout URI the client has not registered with 400, keeping form-action 'self'", async () => {
@@ -781,7 +781,7 @@ describe("auth host security headers", () => {
     await signIn(browser);
     const clientId = await registerNotesFor(ADA_ID, CALLBACK, [POST_LOGOUT]);
 
-    const res = await browser.send(signoutPath(clientId, `${NOTES_ORIGIN}/elsewhere`));
+    const res = await browser.send(signoutPath(clientId, `${notesOrigin}/elsewhere`));
 
     expect(res.status).toBe(400);
     expect(findElement(await res.text(), "h1")).toBe(
@@ -797,12 +797,12 @@ describe("auth host security headers", () => {
 
     expect(res.status).toBe(200);
     expect(journeyAppNamesOf(await res.text())).toEqual(["Notes"]);
-    expect(securityHeadersOf(res)).toEqual({ ...EXPECTED_HEADERS, csp: expectedCsp("<nonce>", `'self' ${NOTES_ORIGIN}`) });
+    expect(securityHeadersOf(res)).toEqual({ ...EXPECTED_HEADERS, csp: expectedCsp("<nonce>", `'self' ${notesOrigin}`) });
   });
 
   it.each([
     ["names an unregistered client", () => authorizePath(UNKNOWN_CLIENT_ID)],
-    ["names a redirect URI the client has not registered", (clientId: string) => authorizePath(clientId, `${NOTES_ORIGIN}/elsewhere`)],
+    ["names a redirect URI the client has not registered", (clientId: string) => authorizePath(clientId, `${notesOrigin}/elsewhere`)],
   ])("keeps form-action 'self' and names no app on GET /auth/signin whose next %s", async (_label, next) => {
     const clientId = await registerNotesFor(ADA_ID);
 
@@ -828,7 +828,7 @@ describe("auth host security headers", () => {
     expect(emailed).toMatch(/^\d{6}$/);
     expect(res.status).toBe(422);
     expect(journeyAppNamesOf(await res.text())).toEqual(["Notes"]);
-    expect(securityHeadersOf(res)).toEqual({ ...EXPECTED_HEADERS, csp: expectedCsp("<nonce>", `'self' ${NOTES_ORIGIN}`) });
+    expect(securityHeadersOf(res)).toEqual({ ...EXPECTED_HEADERS, csp: expectedCsp("<nonce>", `'self' ${notesOrigin}`) });
   });
 });
 
@@ -844,7 +844,7 @@ describe("the code redirect's issuer", () => {
   beforeEach(async () => {
     await db.reset();
     await seedAda();
-    stubNetwork();
+    createFakeNetwork();
   });
 
   afterEach(() => {
@@ -883,7 +883,7 @@ describe("passkey offer", () => {
   beforeEach(async () => {
     await db.reset();
     await seedAda();
-    stubNetwork();
+    createFakeNetwork();
   });
 
   afterEach(() => {
@@ -987,7 +987,7 @@ describe("auth host session cookie size", () => {
   beforeEach(async () => {
     await db.reset();
     await seedUser(LONGEST_EMAIL_ID, LONGEST_EMAIL);
-    stubNetwork();
+    createFakeNetwork();
   });
 
   afterEach(() => {
@@ -1079,7 +1079,7 @@ describe("the account group's guards", () => {
   beforeEach(async () => {
     await db.reset();
     await seedAda();
-    stubNetwork();
+    createFakeNetwork();
   });
 
   afterEach(() => {
@@ -1157,7 +1157,7 @@ describe("the email-change link the auth host mails", () => {
   beforeEach(async () => {
     await db.reset();
     await seedAda();
-    stubNetwork();
+    createFakeNetwork();
   });
 
   afterEach(() => {
@@ -1244,7 +1244,7 @@ describe("the emailed-code unlock link the auth host mails", () => {
   beforeEach(async () => {
     await db.reset();
     await seedAda();
-    stubNetwork();
+    createFakeNetwork();
   });
 
   afterEach(() => {
@@ -1399,7 +1399,7 @@ describe("the admin groups' guards", () => {
   beforeEach(async () => {
     await db.reset();
     await seedAda();
-    stubNetwork();
+    createFakeNetwork();
   });
 
   afterEach(() => {
@@ -1489,7 +1489,7 @@ describe("the issuer front channel's guards", () => {
   beforeEach(async () => {
     await db.reset();
     await seedAda();
-    stubNetwork();
+    createFakeNetwork();
   });
 
   afterEach(() => {
@@ -1592,7 +1592,7 @@ describe("the account home at /account", () => {
   beforeEach(async () => {
     await db.reset();
     await seedAda();
-    stubNetwork();
+    createFakeNetwork();
   });
 
   afterEach(() => {
@@ -1608,7 +1608,7 @@ describe("the account home at /account", () => {
     const res = await browser.send(accountHomeFor(clientId));
 
     expect(res.status).toBe(200);
-    expect(returnLinksOf(await res.text())).toEqual([{ href: NOTES_ORIGIN, text: '<span aria-hidden="true">‹</span> Back to Notes' }]);
+    expect(returnLinksOf(await res.text())).toEqual([{ href: notesOrigin, text: '<span aria-hidden="true">‹</span> Back to Notes' }]);
   });
 
   it("offers no return link on a signed-in GET /account naming no client", async () => {
@@ -1646,7 +1646,7 @@ describe("the relying app's theme hint", () => {
   beforeEach(async () => {
     await db.reset();
     await seedAda();
-    stubNetwork();
+    createFakeNetwork();
   });
 
   afterEach(() => {
@@ -1717,7 +1717,7 @@ describe("the sign-in and sign-up pages for a visitor already signed in", () => 
   beforeEach(async () => {
     await db.reset();
     await seedAda();
-    stubNetwork();
+    createFakeNetwork();
   });
 
   afterEach(() => {
@@ -1788,7 +1788,7 @@ describe("a sign-in or sign-up form left open in a second tab", () => {
   beforeEach(async () => {
     await db.reset();
     await seedAda();
-    stubNetwork();
+    createFakeNetwork();
   });
 
   afterEach(() => {
@@ -1891,7 +1891,7 @@ describe("the auth pages while the session store is down", () => {
   beforeEach(async () => {
     await db.reset();
     await seedAda();
-    stubNetwork();
+    createFakeNetwork();
   });
 
   afterEach(() => {

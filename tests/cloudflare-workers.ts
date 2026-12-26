@@ -1,3 +1,4 @@
+/* dead-code-allow: unreachable-file — `bunfig.toml` preloads it for `bun test` */
 import { mock } from "bun:test";
 
 // `cloudflare:workers` exists only inside workerd, so `bun test` resolves it to this stand-in.

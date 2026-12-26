@@ -8,7 +8,7 @@ import { configStore, resolveCsrfRing } from "./config";
 import { RATELIMITS } from "./env.schema";
 import type { AppCsrfScope, AppEnv, AppLogChannels } from "./types";
 
-const LOG_REDACTION = defineLogRedaction({ also: ["name", "phone", "message", "code", "sentto", "recipient", "connectingip"] });
+const logRedaction = defineLogRedaction({ also: ["name", "phone", "message", "code", "sentto", "recipient", "connectingip"] });
 
 const LIMITER_BINDINGS: MiddlewareContribution<AppEnv> = {
   bindings: Object.keys(RATELIMITS).map((name) => ({ name, methods: ["limit"], label: "a rate-limit binding", optional: true })),
@@ -27,7 +27,7 @@ export function registerMiddleware(
     // Safe on Workers alone, where the edge rewrites `CF-*`; behind a bare proxy a caller could forge them.
     trustCfHeaders: true,
     rateLimits: RATELIMITS,
-    logging: { channels: (c) => logChannels(c.env), bindings: (c) => ({ requestId: requestIdCtx.getOptional(c) }), redact: LOG_REDACTION },
+    logging: { channels: (c) => logChannels(c.env), bindings: (c) => ({ requestId: requestIdCtx.getOptional(c) }), redact: logRedaction },
     securityHeaders: security,
     csrf: {
       ring: resolveCsrfRing,

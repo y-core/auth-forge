@@ -1,7 +1,7 @@
 import { rmSync } from "node:fs";
 
-import { DEV_REGISTRY } from "./hosts";
+import { devRegistry } from "./hosts";
 
 export default function globalTeardown(): void {
-  rmSync(DEV_REGISTRY, { recursive: true, force: true });
+  rmSync(devRegistry, { recursive: true, force: true });
 }

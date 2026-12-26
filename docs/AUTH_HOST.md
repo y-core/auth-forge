@@ -63,21 +63,22 @@ therefore delete it after every claim. To claim the first administrator, or to r
 1. From the host, set the code with `forge cf secret set ADMIN_APPROVAL_CODE --remote`.
 2. Sign in, open `/admin/elevate`, enter the code at the approval prompt, and claim the role.
 3. From the host, delete the code with `forge cf secret delete ADMIN_APPROVAL_CODE --remote`.
-4. Run `forge cf secret status --remote`. It reports the secret as `optional absent`, which is settled: `--check` passes, and a deploy gains no step.
+4. Run `forge cf secret status --remote`. It reports the secret as `optional absent`, which is settled: `--check` passes, and a deploy gains no
+   step.
 
-**The operator shall not set or delete the code through `wrangler`.** Every operation on a declared secret goes through forge's secret tooling, which
-refuses to delete one inside a workspace.
+**The operator shall not set or delete the code through `wrangler`.** Every operation on a declared secret goes through forge's secret tooling,
+which refuses to delete one inside a workspace.
 
 **In development, the claim is open under `forge cf dev --tests`, whose committed fixture sets the code.** Without `--tests` it opens only when
 `.forge/secrets/provided.json` sets `ADMIN_APPROVAL_CODE` (the forge cf README, "Running the app locally").
 
 ## 5. Logging excludes addresses, codes and secrets
 
-**`BOUNDARIES.md` §4a binds every log this Worker writes, the notifier's and the mail transports' included.** Those two hold an account's address, its
-emailed code and its single-use link at once, so they are where a leak would start.
+**`BOUNDARIES.md` §4a binds every log this Worker writes, the notifier's and the mail transports' included.** Those two hold an account's address,
+its emailed code and its single-use link at once, so they are where a leak would start.
 
-**The one exception is forge's `createLoggingMailTransport`, in the armed development build only.** Nothing delivers mail there, so its log record is
-the delivery, code and link included. `src/app/relax.dev.ts` is its only importer. The module resolves only under the `forge-dev` and `bun`
+**The one exception is forge's `createLoggingMailTransport`, in the armed development build only.** Nothing delivers mail there, so its log record
+is the delivery, code and link included. `src/app/relax.dev.ts` is its only importer. The module resolves only under the `forge-dev` and `bun`
 conditions, so no production bundle can hold it (`APP_ARCHITECTURE.md` §1c).
 
 **The dev mailbox is the only other reader of a message's code, and it is a route, not a log.** The armed build serves it at `GET /__dev/mail`, so a
@@ -92,8 +93,11 @@ dev README, "The dev mailbox").
 ## 6. Hourly purge of expired auth rows
 
 **The auth host shall run its scheduled handler hourly, calling `purgeAuthEphemera`, `purgeStaleTotpSecrets` and `purgeAuthClientEvents`.** An
-hourly cadence is enough, because every read checks a challenge's, nonce's or session's expiry against the clock. What each call deletes, and how long
-it keeps a row, is in that function's TSDoc and its options'.
+hourly cadence is enough, because every read checks a challenge's, nonce's or session's expiry against the clock. What each call deletes, and how
+long it keeps a row, is in that function's TSDoc and its options'.
+
+**A failed purge shall not stop the ones after it.** Each deletes rows of its own, so one fault would otherwise hold back every later deletion.
+`tests/seam/worker.test.ts` › `scheduled` asserts it.
 
 **The authenticator-app purge shall use an idle period of 90 days**, set as `TOTP_SECRET_IDLE_MS` in `src/app/config.ts`. It is allowed only because
 the authenticator app is mandatory (§7), so an owner whose secret is dropped is sent to re-enroll.
@@ -120,18 +124,18 @@ gate's `exposure` option in `config/steps.config.ts` holds it to that.
 ## 8. Security checklist of threats and evidence
 
 **Each threat to this host has one row, which cites the ruling that owns its control and the suites that hold it.** Suites and the "forge:" marker
-read as [`GUARD_COVERAGE.md`][gc-1] §1 sets out, with each forge file's full path. Which suite covers each guard on each route is
-[`GUARD_COVERAGE.md`][gc]'s.
+read as [`GUARD_COVERAGE.md`](./GUARD_COVERAGE.md#1-rows-suites-and-markers-in-this-map) §1 sets out, with each forge file's full path. Which suite
+covers each guard on each route is [`GUARD_COVERAGE.md`](./GUARD_COVERAGE.md)'s.
 
 | Threat | Control | Evidence |
 | --- | --- | --- |
-| Open redirect | `AUTH_CENTRAL.md` §2 for the `redirect_uri` and `AUTH_CENTRAL.md` §10 for the post-logout URI; forge's `authReturnPath` for the same-origin `?next=` return-to | `tests/seam/auth.test.ts` › `auth host security headers`. forge: `/src/forge/src/auth/web/options.test.ts` › `authReturnPath`. The input-validation row of [`GUARD_COVERAGE.md`][gc-5] §5 |
-| Code interception or replay | `AUTH_CENTRAL.md` §2 | The input-validation row of [`GUARD_COVERAGE.md`][gc-5] §5. forge: `/src/forge/src/auth/issuer/binding/endpoints.test.ts` › `token`. forge: `/src/forge/tests/workerd/auth-issuer-stores.workerd.ts` › `codes` |
+| Open redirect | `AUTH_CENTRAL.md` §2 for the `redirect_uri` and `AUTH_CENTRAL.md` §10 for the post-logout URI; forge's `authReturnPath` for the same-origin `?next=` return-to | `tests/seam/auth.test.ts` › `auth host security headers`. forge: `/src/forge/src/auth/web/options.test.ts` › `authReturnPath`. The input-validation row of [`GUARD_COVERAGE.md`](./GUARD_COVERAGE.md#5-issuer-front-channel) §5 |
+| Code interception or replay | `AUTH_CENTRAL.md` §2 | The input-validation row of [`GUARD_COVERAGE.md`](./GUARD_COVERAGE.md#5-issuer-front-channel) §5. forge: `/src/forge/src/auth/issuer/binding/endpoints.test.ts` › `token`. forge: `/src/forge/tests/workerd/auth-issuer-stores.workerd.ts` › `codes` |
 | Client-secret leakage | `AUTH_CENTRAL.md` §3 | `tests/seam/worker.test.ts` › `AuthBackChannel`. forge: `/src/forge/src/auth/clients/secret.test.ts` › `hashClientSecret`. forge: `/src/forge/tests/workerd/auth-back-channel.workerd.ts` › `client authentication` |
-| `/signout` CSRF | `AUTH_MOUNTING.md` §1: the `csrf` policy covers the whole mount | forge: `/src/forge/src/auth/issuer/front/signout.test.ts` › `/signout — the confirm page`. The CSRF and origin rows of [`GUARD_COVERAGE.md`][gc-5] §5 |
+| `/signout` CSRF | `AUTH_MOUNTING.md` §1: the `csrf` policy covers the whole mount | forge: `/src/forge/src/auth/issuer/front/signout.test.ts` › `/signout — the confirm page`. The CSRF and origin rows of [`GUARD_COVERAGE.md`](./GUARD_COVERAGE.md#5-issuer-front-channel) §5 |
 | Clickjacking | `AUTH_CENTRAL.md` §2a | `tests/seam/auth.test.ts` › `auth host security headers` |
 | Account enumeration | `AUTH_FLOWS.md` §2b | forge: `/src/forge/src/auth/flows/signin.test.ts` › `createSigninFlow — anti-enumeration on request` and `createSigninFlow — anti-enumeration on complete`. forge: `/src/forge/src/auth/flows/decoy.test.ts` › `the decoy against the SQL store` |
-| OTP-email DoS | `AUTH_LIMITER` on each sign-in route (§2); a Turnstile token on every form that mails a code, `AUTH_MOUNTING.md` §8; the account's issue cooldown and guess budget, `AUTH_FLOWS.md` §8 | The rate-limit and input-validation rows of [`GUARD_COVERAGE.md`][gc-2] §2. forge: `/src/forge/src/auth/factors/email-otp.test.ts` › `createEmailOtpFactor — issuing` |
+| OTP-email DoS | `AUTH_LIMITER` on each sign-in route (§2); a Turnstile token on every form that mails a code, `AUTH_MOUNTING.md` §8; the account's issue cooldown and guess budget, `AUTH_FLOWS.md` §8 | The rate-limit and input-validation rows of [`GUARD_COVERAGE.md`](./GUARD_COVERAGE.md#2-sign-in-group-under-auth) §2. forge: `/src/forge/src/auth/factors/email-otp.test.ts` › `createEmailOtpFactor — issuing` |
 | Cross-app confusion | `AUTH_CENTRAL.md` §2, §4 | forge: `/src/forge/src/auth/issuer/binding/endpoints.test.ts` › `token`. forge: `/src/forge/tests/workerd/auth-central.workerd.ts`, its case on one app's session at another app |
 | Grant or cache lag | `AUTH_CENTRAL.md` §6 | forge: `/src/forge/src/auth/relying/services.test.ts` › `createAuthRelyingServices — construction`. forge: `/src/forge/tests/workerd/auth-central.workerd.ts`, its case on a revoked grant |
 | Deletion-feed cron gap | `AUTH_CENTRAL.md` §7; this host's hourly purge, §6 | forge: `/src/forge/tests/workerd/auth-central.workerd.ts`, its case on a cursor below a purged tombstone. forge: `/src/forge/tests/workerd/auth-ephemera.workerd.ts` › `the tombstone sweep` |
@@ -149,8 +153,3 @@ twice: its slots give the browser set 8788, and `apps-testing-ephemeral-port` gi
 | --- | --- |
 | A port fixed before the run | `enableLocalOrigins` takes each origin with an explicit port. The relying fixture's committed `env.test` names auth-forge's origin, port included, as its `AUTH_ISSUER`, so a port the OS picks at start cannot match it. `tests/browser/origin.browser.ts` fails the run when the two disagree. |
 | A port outside the slots | `.forge/settings.json` is each developer's own and may put the tests profile on a slot, and `forge cf dev` refuses to start the dev and tests profiles on one port. `playwright.config.ts` therefore passes each Worker its own `--port`. |
-
-[gc]: ./GUARD_COVERAGE.md
-[gc-1]: ./GUARD_COVERAGE.md#1-rows-suites-and-markers-in-this-map
-[gc-2]: ./GUARD_COVERAGE.md#2-sign-in-group-under-auth
-[gc-5]: ./GUARD_COVERAGE.md#5-issuer-front-channel

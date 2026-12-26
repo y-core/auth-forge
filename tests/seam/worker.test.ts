@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { Forge } from "@y-core/forge/app";
 import { AUTH_SECURITY_EVENT_TTL_MS, AUTH_UNVERIFIED_USER_TTL_MS } from "@y-core/forge/auth";
 import { createAuthClientStore, createAuthCodeStore } from "@y-core/forge/auth/issuer";
+import type { LogChannel } from "@y-core/forge/logging";
 import { createRouter, Route } from "@y-core/forge/router";
 import { createD1Client } from "@y-core/forge/storage/db";
 import { captureLogs, createFakeExecutionContext } from "@y-core/forge/testing";
@@ -13,7 +14,7 @@ import { openBunD1 } from "@y-core/forge/testing/d1/bun";
 import type { TestD1 } from "@y-core/forge/testing/d1/bun";
 import { matchesAllowExpression } from "@y-core/forge/testing/zone";
 
-import { securityHeaders } from "../../src/app/config";
+import { resolveAuthRing, securityHeaders } from "../../src/app/config";
 import { fixtures } from "../../src/app/secrets.fixtures";
 import type { AppEnv, AppLogChannels } from "../../src/app/types";
 import workerModule, { AuthBackChannel, createWorker, createWorkerModule } from "../../src/worker";
@@ -47,6 +48,8 @@ describe("AuthBackChannel", () => {
 // Forge keeps an authorization code redeemable for sixty seconds.
 const PAST_A_CODE_MS = 61_000;
 
+const NINETY_DAYS_MS = 90 * 86_400_000;
+
 const STALE_ID = "01890a5d-ac96-774b-bcce-b302099a8059";
 const STALE_EMAIL = "stale@example.com";
 const CODE = "seam-authorization-code-0001";
@@ -62,7 +65,7 @@ function moduleLoggingTo(channels: AppLogChannels) {
 
 function failingEnv(table: string) {
   const DB = createFakeFailingD1(table);
-  return { env: createMinimumEnv({ DB }), DB };
+  return { env: createMinimumEnv({ DB }) };
 }
 
 describe("GET /__dev/mail on the strict wiring", () => {
@@ -174,28 +177,104 @@ describe("scheduled", () => {
     expect(findLeakedSecrets(capture.records, [STALE_EMAIL, CODE])).toEqual([]);
   });
 
-  it("throws when the store fails the expired-row purge, never reaching the authenticator-secret purge", async () => {
-    const { env, DB } = failingEnv("auth_challenges");
+  it("throws when the store fails the expired-row purge, after running and logging the two later purges", async () => {
+    const { env } = failingEnv("auth_challenges");
+    const capture = captureLogs();
 
-    await expect(moduleLoggingTo(quietChannels).scheduled(triggerAt(Date.now()), env)).rejects.toMatchObject({
+    await expect(moduleLoggingTo(() => [capture.channel]).scheduled(triggerAt(Date.now()), env)).rejects.toMatchObject({
       name: "AuthStoreError",
       code: "unavailable",
       message: 'auth store unavailable during "ephemera.purge.challenges"',
     });
-    // warden-allow apps-code-review-substring-markup — reads SQL, not markup
-    expect(DB.calls.filter((call) => call.sql.includes("auth_factors"))).toEqual([]);
+    expect(capture.records.map((record) => record.message)).toEqual(["auth.purge.failed", "auth.purge.totp", "auth.purge.clientEvents"]);
   });
 
-  it("throws when the store fails the authenticator-secret purge, never reaching the client-event purge", async () => {
-    const { env, DB } = failingEnv("auth_factors");
+  it("throws when the store fails the authenticator-secret purge, after running and logging the other two", async () => {
+    const { env } = failingEnv("auth_factors");
+    const capture = captureLogs();
 
-    await expect(moduleLoggingTo(quietChannels).scheduled(triggerAt(Date.now()), env)).rejects.toMatchObject({
+    await expect(moduleLoggingTo(() => [capture.channel]).scheduled(triggerAt(Date.now()), env)).rejects.toMatchObject({
       name: "AuthStoreError",
       code: "unavailable",
       message: 'auth store unavailable during "factors.purgeStaleTotpSecrets"',
     });
-    // warden-allow apps-code-review-substring-markup — reads SQL, not markup
-    expect(DB.calls.filter((call) => call.sql.includes("auth_client_events"))).toEqual([]);
+    expect(capture.records.map((record) => record.message)).toEqual(["auth.purge.ephemera", "auth.purge.failed", "auth.purge.clientEvents"]);
+  });
+
+  it("runs the client-event purge when the auth key ring cannot be resolved, then throws", async () => {
+    const env = createMinimumEnv({ DB: db.binding, AUTH_KEY_A: "not-a-key" });
+    const capture = captureLogs();
+
+    await expect(moduleLoggingTo(() => [capture.channel]).scheduled(triggerAt(Date.now()), env)).rejects.toThrow();
+    expect(capture.records.map((record) => record.message)).toEqual(["auth.purge.ephemera", "auth.purge.failed", "auth.purge.clientEvents"]);
+  });
+
+  it("throws one AggregateError naming each failed purge, and logs each failure by its operation and reason, when the store fails all three", async () => {
+    const { env } = failingEnv("");
+    const capture = captureLogs();
+
+    const thrown = await moduleLoggingTo(() => [capture.channel])
+      .scheduled(triggerAt(Date.now()), env)
+      .catch((error: unknown) => error);
+
+    expect(thrown).toBeInstanceOf(AggregateError);
+    expect(thrown).toMatchObject({ message: "failed: auth.purge.ephemera, auth.purge.totp, auth.purge.clientEvents" });
+    expect((thrown as AggregateError).errors.map((error: Error) => error.name)).toEqual(["AuthStoreError", "AuthStoreError", "AuthStoreError"]);
+    expect(capture.records).toMatchObject([
+      {
+        level: "error",
+        message: "auth.purge.failed",
+        data: { stage: "auth.purge.ephemera", type: "AuthStoreError", operation: "ephemera.purge.challenges", reason: "unavailable" },
+      },
+      {
+        level: "error",
+        message: "auth.purge.failed",
+        data: { stage: "auth.purge.totp", type: "AuthStoreError", operation: "factors.purgeStaleTotpSecrets", reason: "unavailable" },
+      },
+      {
+        level: "error",
+        message: "auth.purge.failed",
+        data: { stage: "auth.purge.clientEvents", type: "AuthStoreError", operation: "clientEvents.purge", reason: "unavailable" },
+      },
+    ]);
+  });
+
+  it("waits for the log's pending writes before it throws", async () => {
+    const { env } = failingEnv("auth_challenges");
+    const landed: string[] = [];
+    const lateChannel: LogChannel = {
+      write: async (record) => {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        landed.push(record.message);
+      },
+    };
+
+    await expect(moduleLoggingTo(() => [lateChannel]).scheduled(triggerAt(Date.now()), env)).rejects.toThrow();
+    expect(landed).toEqual(["auth.purge.failed", "auth.purge.totp", "auth.purge.clientEvents"]);
+  });
+
+  it("deletes an authenticator secret sealed under a retired key and idle for 90 days, keeping one idle for less", async () => {
+    const at = Date.now();
+    const env = sqliteEnv();
+    const retired = await resolveAuthRing(createMinimumEnv({ AUTH_KEY_ACTIVE: "B" }));
+    const secret = `${Uint8Array.fromBase64(retired.activeKeyId, { alphabet: "base64url" }).toHex()}${"01".repeat(32)}`;
+    const enroll = async (id: string, email: string, verifiedAt: number) => {
+      await db.binding.exec(
+        `INSERT INTO auth_users (id, email, email_key, email_verified_at, is_admin, created_at, updated_at)
+         VALUES (x'${id}', '${email}', '${email}', ${verifiedAt}, 0, ${verifiedAt}, ${verifiedAt});
+         INSERT INTO auth_recovery_codes (id, user_id, code_hash, staged, used_at, created_at)
+         VALUES (x'${id}', x'${id}', x'${id}${id}', 0, NULL, ${verifiedAt});
+         INSERT INTO auth_factors (id, user_id, kind, secret, last_verified_at, confirmed_at, created_at, updated_at)
+         VALUES (x'${id}', x'${id}', 'totp-app', x'${secret}', ${verifiedAt}, ${verifiedAt}, ${verifiedAt}, ${verifiedAt})`,
+      );
+    };
+    const [idle, recent] = ["0a".repeat(16), "0b".repeat(16)];
+    await enroll(idle, "idle@example.com", at - NINETY_DAYS_MS - 1);
+    await enroll(recent, "recent@example.com", at - NINETY_DAYS_MS + 1);
+
+    await moduleLoggingTo(quietChannels).scheduled(triggerAt(at), env);
+
+    expect(await db.rows("SELECT lower(hex(id)) AS id FROM auth_factors")).toEqual([{ id: recent }]);
   });
 
   it("throws when the store fails the client-event purge, logging the two purges before it", async () => {
@@ -207,7 +286,7 @@ describe("scheduled", () => {
       code: "unavailable",
       message: 'auth store unavailable during "clientEvents.purge"',
     });
-    expect(capture.records.map((record) => record.message)).toEqual(["auth.purge.ephemera", "auth.purge.totp"]);
+    expect(capture.records.map((record) => record.message)).toEqual(["auth.purge.ephemera", "auth.purge.totp", "auth.purge.failed"]);
   });
 });
 

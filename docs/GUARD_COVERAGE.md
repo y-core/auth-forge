@@ -1,6 +1,6 @@
 ---
 title: Guard coverage map
-description: "Which suite covers each TESTING.md §5a guard row on each guard group of this Worker, and which rows no suite here covers."
+description: "Which suite covers each TESTING.md §5a guard row on each guard group and secret-guarded route of this Worker, and which rows no suite here covers."
 defers:
   - node_modules/@y-core/forge/warden/canon/apps/TESTING.md
   - node_modules/@y-core/forge/docs/AUTH_MOUNTING.md
@@ -107,8 +107,9 @@ the content-type and body-size rows apply to the `/signout` submission alone.
 
 ## 7. Email-change confirmation group
 
-The group is forge's `account.emailChangeConfirm`, which carries none of `account`'s guards (`AUTH_MOUNTING.md` §2). This Worker's one choice in it is
-the limit ([`AUTH_HOST.md`][ah-2] §2). `auth host rate limits` is in `tests/seam/auth.test.ts`, and forge's suites in `/src/forge/src/auth/web/`.
+The group is forge's `account.emailChangeConfirm`, which carries none of `account`'s guards (`AUTH_MOUNTING.md` §2). This Worker's one choice in it
+is the limit ([`AUTH_HOST.md`](./AUTH_HOST.md#2-rate-limits-for-each-guard-group) §2). `auth host rate limits` is in `tests/seam/auth.test.ts`, and
+forge's suites in `/src/forge/src/auth/web/`.
 
 | Row | Positive case | Negative case |
 | --- | --- | --- |
@@ -119,4 +120,12 @@ the limit ([`AUTH_HOST.md`][ah-2] §2). `auth host rate limits` is in `tests/sea
 | Content type | forge: `mount.test.ts` › `the form Content-Type every auth html route requires, driven through the mount` | forge: `mount.test.ts` › `the form Content-Type every auth html route requires, driven through the mount` |
 | Body size | forge: `actions.test.ts` › `every auth action that reads a form holds it to 100 KiB, whatever an earlier parse admitted` | forge: `actions.test.ts` › `every auth action that reads a form holds it to 100 KiB, whatever an earlier parse admitted` |
 
-[ah-2]: ./AUTH_HOST.md#2-rate-limits-for-each-guard-group
+## 8. Routes guarded by a secret
+
+Each of these routes answers `GET` only and is guarded by one shared secret, so the rows of §1 do not apply. The positive case presents the secret.
+
+| Route | Positive case | Negative case |
+| --- | --- | --- |
+| `/api/health/deep`, by `HEALTH_SECRET` | `tests/seam/health.test.ts` › `GET /api/health/deep` | `tests/seam/health.test.ts` › `GET /api/health/deep` |
+| `/__dev/mail` in the armed build, by `DEV_MAILBOX_TOKEN` | `tests/workerd/relax.dev.workerd.ts` › `GET /__dev/mail in the armed build` | No token: `tests/workerd/relax.dev.workerd.ts` › `GET /__dev/mail in the armed build`. A wrong token: forge: `/src/forge/src/services/mail/dev/mailbox.test.ts` › `registerDevMailboxWith — the bearer token` |
+| `/__dev/mail` in the strict build, which mounts no such route | None: no request is admitted | `tests/seam/worker.test.ts` › `GET /__dev/mail on the strict wiring` |

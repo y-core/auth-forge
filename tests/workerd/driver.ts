@@ -30,9 +30,9 @@ export function serveAuthForge(): Promise<ServedWorker> {
   });
 }
 
-export interface ClientAt {
+interface ClientAt {
   readonly origin: string;
-  /** The primary Worker when absent. */
+  // The primary Worker when absent.
   readonly worker?: string | undefined;
 }
 

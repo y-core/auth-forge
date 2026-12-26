@@ -26,7 +26,7 @@ interface Posted {
 
 const realFetch = globalThis.fetch;
 
-function stubFetch(status: number): Posted[] {
+function createFakeFetch(status: number): Posted[] {
   const posted: Posted[] = [];
   globalThis.fetch = ((input: string, init: RequestInit) => {
     posted.push({ url: input, method: init.method, apiKey: new Headers(init.headers).get("x-api-key") });
@@ -41,7 +41,7 @@ afterEach(() => {
 
 describe("devWiring (strict) — mail", () => {
   it("delivers mail by posting it to MailChannels, writing nothing to the log channel", async () => {
-    const posted = stubFetch(202);
+    const posted = createFakeFetch(202);
     const { channel, records } = captureLogs();
 
     const sent = await devWiring()
@@ -54,7 +54,7 @@ describe("devWiring (strict) — mail", () => {
   });
 
   it("posts the configured mail group to the host EMAIL_API_KEY is declared for", async () => {
-    const posted = stubFetch(202);
+    const posted = createFakeFetch(202);
     const { channel } = captureLogs();
 
     await devWiring()
@@ -67,7 +67,7 @@ describe("devWiring (strict) — mail", () => {
   });
 
   it("answers a failure and logs it without the address, subject or text", async () => {
-    stubFetch(500);
+    createFakeFetch(500);
     const { channel, records } = captureLogs();
 
     const sent = await devWiring()

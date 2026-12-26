@@ -30,7 +30,7 @@ const emailApiKey = secret("EMAIL_API_KEY");
 const approvalCode = secret("ADMIN_APPROVAL_CODE");
 const devMailboxToken = secret("DEV_MAILBOX_TOKEN");
 
-export const AppConfigSchema = v.object({
+const AppConfigSchema = v.object({
   site: v.object({
     // Never default this to a placeholder host: `allowedOrigins` derives from it, so the wrong one
     // 403s every mutation with the misconfiguration invisible.

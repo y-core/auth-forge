@@ -19,12 +19,12 @@ is declared and typed is the forge relying README's, "Getting started" (`AUTH_MO
 
 | Relying app's environment | `service` | `entrypoint` | `AUTH_ISSUER` |
 | --- | --- | --- | --- |
-| Top level, deployed | `auth-forge` | `AuthBackChannel` | `https://auth-forge.com` ([`AUTH_HOST.md`][ah-7] §7) |
+| Top level, deployed | `auth-forge` | `AuthBackChannel` | `https://auth-forge.com` ([`AUTH_HOST.md`](./AUTH_HOST.md#7-hostname-and-passkey-rp-id) §7) |
 | `env.dev` | `auth-forge-dev` | `AuthBackChannel` | The `--origin` that §4's dev command passes |
 | `env.test` | `auth-forge-test` | `AuthBackChannel` | `https://auth.localhost:8790`, the origin §4's test command serves |
 
-**`AUTH_ISSUER` is the origin auth-forge sends as `iss`** ([`AUTH_HOST.md`][ah-7] §7). A workerd spec of the app's own serves auth-forge beside
-it and binds its client as the forge testing README shows, in "Registering a client in a workerd spec".
+**`AUTH_ISSUER` is the origin auth-forge sends as `iss`** ([`AUTH_HOST.md`](./AUTH_HOST.md#7-hostname-and-passkey-rp-id) §7). A workerd spec of the
+app's own serves auth-forge beside it and binds its client as the forge testing README shows, in "Registering a client in a workerd spec".
 
 **Starter, at `/src/starter`, is the worked example of the `env.dev` and `env.test` values**: its `wrangler.jsonc` and its
 `tests/integration/auth/README.md`.
@@ -39,14 +39,15 @@ registers the relying fixture for a test run.
 
 **An administrator grants a user access on the client's members page, `/admin/clients/<client id>/members`, which the client's page under
 `/admin/clients` links to.** The administrator changes or revokes that grant on the user's grants page, `/admin/users/<user id>/grants`. Who an
-`invite` client admits is `AUTH_CENTRAL.md` §2b, and how the first administrator is claimed is [`AUTH_HOST.md`][ah-4] §4.
+`invite` client admits is `AUTH_CENTRAL.md` §2b, and how the first administrator is claimed is
+[`AUTH_HOST.md`](./AUTH_HOST.md#4-first-administrator-through-the-approval-code) §4.
 
 ## 4. Running both Workers side by side
 
 **Start auth-forge first, from `/src/auth-forge`, then the app, each as a process of its own** (`AUTH_MOUNTING.md` §9d for the separate
 processes). The app's `AUTH` binding finds auth-forge over wrangler's dev registry, and two wranglers booting at once collide. Each command
-below builds the assets first, because the `dev` script runs `build:assets` before `forge cf dev`. Without `--port` and `--origin`, `forge cf dev` serves the
-profile's default origin, or the one the uncommitted `.forge/settings.json` names.
+below builds the assets first, because the `dev` script runs `build:assets` before `forge cf dev`. Without `--port` and `--origin`, `forge cf dev`
+serves the profile's default origin, or the one the uncommitted `.forge/settings.json` names.
 
 **Serve auth-forge's dev profile with `bun run dev -- --port <port> --origin https://auth.localhost:<port>`.** That origin is the issuer of the
 app's `env.dev`. Starter's committed `env.dev` names one.
@@ -55,10 +56,11 @@ app's `env.dev`. Starter's committed `env.dev` names one.
 the app's `env.test`.
 
 **If auth-forge's own browser set is running, an app's test run cannot serve beside it.** That set serves auth-forge on port 8790 and the relying
-fixture on port 8791 (`tests/browser/hosts.ts`, [`AUTH_HOST.md`][ah-9] §9), and an app's test run serves auth-forge on 8790. Stop one run before
-you start the other.
+fixture on port 8791 (`tests/browser/hosts.ts`, [`AUTH_HOST.md`](./AUTH_HOST.md#9-browser-set-on-fixed-ports) §9), and an app's test run serves
+auth-forge on 8790. Stop one run before you start the other.
 
-**A test run reads a mailed sign-in code from auth-forge's dev mailbox**, whose route and token [`AUTH_HOST.md`][ah-5] §5 owns.
+**A test run reads a mailed sign-in code from auth-forge's dev mailbox**, whose route and token
+[`AUTH_HOST.md`](./AUTH_HOST.md#5-logging-excludes-addresses-codes-and-secrets) §5 owns.
 
 ## 6. What a disabled client or revoked grant answers
 
@@ -67,8 +69,3 @@ you start the other.
 **When an administrator disables the app's client, the app answers its next request for a signed-in visitor with `503`** (`AUTH_CENTRAL.md` §6).
 
 `tests/workerd/central.workerd.ts` asserts both, in its cases on a revoked grant and on a disabled client.
-
-[ah-4]: ./AUTH_HOST.md#4-first-administrator-through-the-approval-code
-[ah-5]: ./AUTH_HOST.md#5-logging-excludes-addresses-codes-and-secrets
-[ah-7]: ./AUTH_HOST.md#7-hostname-and-passkey-rp-id
-[ah-9]: ./AUTH_HOST.md#9-browser-set-on-fixed-ports

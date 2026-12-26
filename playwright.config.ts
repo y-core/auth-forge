@@ -11,25 +11,25 @@ import {
   createWorkerdProject,
 } from "@y-core/forge/tooling/playwright";
 
-import { AUTH_ORIGIN, DEV_REGISTRY, RELYING_DIR, RELYING_ORIGIN } from "./tests/browser/hosts";
+import { AUTH_ORIGIN, devRegistry, relyingDir, RELYING_ORIGIN } from "./tests/browser/hosts";
 
 const { maxClients } = readPlaywrightServers(process.env);
 
-const ROOT = fileURLToPath(new URL(".", import.meta.url));
+const appRoot = fileURLToPath(new URL(".", import.meta.url));
 const ORIGIN_SPEC = "origin.browser.ts";
 
 function serveOn(root: string, origin: string) {
-  return readTestServer(root, { origin, port: Number(new URL(origin).port), forgeRoot: ROOT });
+  return readTestServer(root, { origin, port: Number(new URL(origin).port), forgeRoot: appRoot });
 }
 
-const auth = serveOn(ROOT, AUTH_ORIGIN);
-const relying = serveOn(RELYING_DIR, RELYING_ORIGIN);
+const auth = serveOn(appRoot, AUTH_ORIGIN);
+const relying = serveOn(relyingDir, RELYING_ORIGIN);
 const { ignoreHTTPSErrors, reuseExistingServer } = auth;
 
 // Auth-forge first (`docs/INTEGRATION.md` §4).
 const local = enableLocalOrigins(process.env, [
-  { origin: AUTH_ORIGIN, command: `bun run build:assets && ${auth.command}`, cwd: ROOT },
-  { origin: RELYING_ORIGIN, command: `${relying.command} --secrets secrets.ts`, cwd: RELYING_DIR },
+  { origin: AUTH_ORIGIN, command: `bun run build:assets && ${auth.command}`, cwd: appRoot },
+  { origin: RELYING_ORIGIN, command: `${relying.command} --secrets secrets.ts`, cwd: relyingDir },
 ]);
 
 const SITE_USE = { baseURL: AUTH_ORIGIN, ignoreHTTPSErrors, serviceWorkers: "block" as const };
@@ -58,7 +58,7 @@ export default defineConfig({
         // A TCP probe, not `url`: playwright's readiness fetch ignores `NO_PROXY` and would go to the egress proxy.
         webServer: local.webServer.map((server) => ({
           ...server,
-          env: { WRANGLER_REGISTRY_PATH: DEV_REGISTRY },
+          env: { WRANGLER_REGISTRY_PATH: devRegistry },
           stdout: "pipe" as const,
           reuseExistingServer,
           timeout: 120_000,

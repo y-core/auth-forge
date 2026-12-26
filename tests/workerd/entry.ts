@@ -1,7 +1,8 @@
+/* dead-code-allow: unreachable-file — `serveWorker` serves it by path */
 import type { AppEnv } from "../../src/app/types";
 import worker from "../../src/worker";
 
-// The relying fixture's `AUTH` service binding names this entrypoint.
+/* dead-code-allow: unused-export — the relying fixture's `AUTH` service binding names this entrypoint */
 export { AuthBackChannel } from "../../src/worker";
 
 const SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";

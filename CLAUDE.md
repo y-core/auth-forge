@@ -54,7 +54,8 @@ a runtime-specific type package).
 - **The protocol is forge's, not this repository's.** A change to a sign-in flow, the code+PKCE exchange, the back channel or the relying side
   goes to `/src/forge/src/auth`, filed in the forge ledger (`FORGE_CONSUMPTION.md` §3a). Here is composition only.
 - **The `AuthBackChannel` entrypoint has no `fetch` member** and exposes exactly the back-channel methods; HTTP goes through the default export.
-- **`forge cf gen env` types a service binding as `Fetcher`.** A relying app's `AUTH` binding is overridden to `AuthBackChannelBinding` in its `Env`.
+- **`forge cf gen env` types a service binding as `Fetcher`.** A relying app's `AUTH` binding is overridden to `AuthBackChannelBinding` in its
+  `Env`.
 - **Never change the passkey RP ID**: it orphans every registered passkey (`docs/AUTH_HOST.md` §7).
 - **Never log an email address, an OTP code, a token or a secret**, in the notifier and the mail transports included (`docs/AUTH_HOST.md` §5).
 

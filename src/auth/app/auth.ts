@@ -1,6 +1,6 @@
 import { CoreIcon } from "@assets";
-import type { Forge, MiddlewareContribution } from "@y-core/forge/app";
-import { createMailAuthNotifier, purgeAuthEphemera, purgeStaleTotpSecrets } from "@y-core/forge/auth";
+import type { Forge, HealthCheckFn, MiddlewareContribution } from "@y-core/forge/app";
+import { AuthStoreError, createMailAuthNotifier, purgeAuthEphemera, purgeStaleTotpSecrets } from "@y-core/forge/auth";
 import {
   createAuthBackChannelService,
   createAuthClientEventStore,
@@ -32,7 +32,7 @@ import type { AuthBrand, AuthSecondFactorOffers, AuthWebOptions } from "@y-core/
 import type { AppContext } from "@y-core/forge/context";
 import { createLogger } from "@y-core/forge/logging";
 import { createAnonymousSession } from "@y-core/forge/session";
-import { createD1Client } from "@y-core/forge/storage/db";
+import { createD1Client, createSchemaHealthCheck, sql } from "@y-core/forge/storage/db";
 
 import {
   adminLimit,
@@ -54,7 +54,8 @@ export interface AuthHost {
   /** Runs after the app's own routes are mapped. */
   readonly register: (app: Forge<AppEnv>) => void;
   readonly backChannel: AuthBackChannelService<AppEnv>;
-  /** `at` is epoch milliseconds. */
+  readonly healthChecks: Readonly<Record<"db" | "schema", HealthCheckFn<AppEnv>>>;
+  /** Runs every stage whichever fails, then throws what failed. `at` is epoch milliseconds. */
   readonly purge: (env: AppEnv, at: number) => Promise<void>;
 }
 
@@ -84,16 +85,44 @@ function createAuthPurge(offers: AuthSecondFactorOffers<AppEnv>, logChannels: Ap
   return async (env, at) => {
     const db = openDb(env);
     const logger = createLogger("auth", { channels: logChannels(env) });
-    const ephemera = await purgeAuthEphemera(db, at);
-    if (!ephemera.ok) throw ephemera.error;
-    logger.info("auth.purge.ephemera", { ...ephemera.data });
-    const secrets = await purgeStaleTotpSecrets(db, at, { keys: await resolveAuthRing(env), idleForMs: TOTP_SECRET_IDLE_MS, factors });
-    if (!secrets.ok) throw secrets.error;
-    logger.info("auth.purge.totp", { ...secrets.data });
-    const clientEvents = await purgeAuthClientEvents(db, at);
-    if (!clientEvents.ok) throw clientEvents.error;
-    logger.info("auth.purge.clientEvents", { ...clientEvents.data });
-    await logger.flush();
+    const stages = {
+      "auth.purge.ephemera": () => purgeAuthEphemera(db, at),
+      "auth.purge.totp": async () => purgeStaleTotpSecrets(db, at, { keys: await resolveAuthRing(env), idleForMs: TOTP_SECRET_IDLE_MS, factors }),
+      "auth.purge.clientEvents": () => purgeAuthClientEvents(db, at),
+    };
+    const failures: { stage: string; error: unknown }[] = [];
+    try {
+      for (const [stage, run] of Object.entries(stages)) {
+        try {
+          const outcome = await run();
+          if (!outcome.ok) throw outcome.error;
+          logger.info(stage, { ...outcome.data });
+        } catch (error) {
+          failures.push({ stage, error });
+          // Never the error itself: its cause may quote a row.
+          const store = error instanceof AuthStoreError ? { operation: error.operation, reason: error.code } : {};
+          logger.error("auth.purge.failed", { stage, type: error instanceof Error ? error.name : typeof error, ...store });
+        }
+      }
+    } finally {
+      await logger.flush();
+    }
+    if (failures.length > 1) {
+      throw new AggregateError(
+        failures.map(({ error }) => error),
+        `failed: ${failures.map(({ stage }) => stage).join(", ")}`,
+      );
+    }
+    for (const { error } of failures) throw error;
+  };
+}
+
+function createAuthHealthChecks(): AuthHost["healthChecks"] {
+  return {
+    // Reads a table, because `SELECT 1` and the schema check both pass on a database no migration has reached.
+    db: async (c) => (await openDb(c.env).queryOne(sql`SELECT id FROM auth_users LIMIT 1`)).ok,
+    // warden-allow apps-code-review-raw-env — `DB` is a binding, not a secret or a scalar setting
+    schema: createSchemaHealthCheck<AppEnv>((c) => c.env.DB),
   };
 }
 
@@ -185,6 +214,7 @@ export function createAuthHost(wiring: Pick<DevWiring, "mail" | "passkeyRpId">, 
       registerAuthIssuerAdmin(app, issuerAdminMap, { auth: options, stores: issuerStores });
     },
     backChannel: createAuthBackChannelService<AppEnv>({ db: openDb, services: resolveServices }),
+    healthChecks: createAuthHealthChecks(),
     purge: createAuthPurge(offers, logChannels),
   };
 }

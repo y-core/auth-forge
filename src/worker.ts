@@ -32,6 +32,7 @@ export function createWorker(security: SecurityHeadersOptions, logChannels: AppL
         return true;
       },
     },
+    authHost.healthChecks,
   ]);
   const app = createApp<AppEnv>({
     config: configStore,

@@ -1,5 +1,5 @@
 import type { RateLimit } from "@y-core/forge/security";
-import { createFakeAssetsFetcher, createFakeAuthD1 } from "@y-core/forge/testing";
+import { createFakeAssetsFetcher, createFakeAuthD1, createFakeRateLimit } from "@y-core/forge/testing";
 
 import { RATELIMITS } from "../../src/app/env.schema";
 import type { AppEnv } from "../../src/app/types";
@@ -16,23 +16,17 @@ export function createMinimumEnv(overrides: Parameters<typeof createConfigEnv>[0
 
 type LimiterName = keyof typeof RATELIMITS;
 
-function createCountingLimiter(name: LimiterName): RateLimit {
-  const counts = new Map<string, number>();
-  return {
-    limit({ key }) {
-      const count = (counts.get(key) ?? 0) + 1;
-      counts.set(key, count);
-      return Promise.resolve({ success: count <= RATELIMITS[name].limit });
-    },
-  };
+function createLimiter(name: LimiterName): RateLimit {
+  // A fixed clock, so no test straddles a window's end.
+  return createFakeRateLimit({ ...RATELIMITS[name], now: () => 0 });
 }
 
 /** Fresh per call, each allowing its `wrangler.jsonc` limit per key. */
 export function createLimiters(): Record<LimiterName, RateLimit> {
   return {
-    AUTH_LIMITER: createCountingLimiter("AUTH_LIMITER"),
-    FRONT_LIMITER: createCountingLimiter("FRONT_LIMITER"),
-    ADMIN_LIMITER: createCountingLimiter("ADMIN_LIMITER"),
+    AUTH_LIMITER: createLimiter("AUTH_LIMITER"),
+    FRONT_LIMITER: createLimiter("FRONT_LIMITER"),
+    ADMIN_LIMITER: createLimiter("ADMIN_LIMITER"),
   };
 }
 

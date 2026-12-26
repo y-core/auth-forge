@@ -43,7 +43,7 @@ const appRing: KeyRingResolver<RelyingEnv> = (env) => importKeyRing(config.get(e
 
 const authRoutes = defineAuthRelyingRoutes("/auth");
 
-export const pages = route("/", { home: get("/"), private: get("/private"), account: get("/account") });
+const pages = route("/", { home: get("/"), private: get("/private"), account: get("/account") });
 
 function createRelyingKit(env: RelyingEnv): AuthRelyingKit<RelyingEnv> {
   return createAuthRelying<RelyingEnv>({
