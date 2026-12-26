@@ -184,6 +184,47 @@ test("lets an administrator grant an account access on /admin/clients/<id>/membe
   await granteeContext.close();
 });
 
+test("takes an administrator from the account home to the overview, a user, their access and their sessions by links alone, and ends the user's session at the fixture", async ({
+  browser,
+  context,
+  page,
+  request,
+  browserName,
+}) => {
+  await serveTurnstileStandIn(context);
+  const overseen = journeyAddress(browserName, "overseen");
+  const userContext = await browser.newContext();
+  await serveTurnstileStandIn(userContext);
+  const userPage = await userContext.newPage();
+  await signInThroughFixture(userPage, overseen);
+  await signInDirectly(page, request, journeyAddress(browserName, "overseer"));
+  await page.goto("/account");
+
+  await page.getByRole("link", { name: "Administration" }).click();
+  await expect(page).toHaveURL(`${AUTH_ORIGIN}/admin`);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Overview");
+  const bar = page.getByRole("navigation", { name: "Administration" });
+  await bar.getByRole("link", { name: "Sessions", exact: true }).click();
+  await expect(page).toHaveURL(`${AUTH_ORIGIN}/admin/sessions`);
+  await page.getByRole("link", { name: overseen }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(overseen);
+  await expect(bar.getByRole("link", { name: "Users", exact: true })).toHaveAttribute("aria-current", "page");
+  await page.getByRole("link", { name: "Change access" }).click();
+  await expect(page).toHaveURL(/\/admin\/users\/[^/]+\/grants$/);
+  await expect(page.getByRole("row").filter({ hasText: SEEDED_CLIENT.name }).locator("[data-ref='issuer-grant-state']")).toHaveText("Has access");
+  await page.getByRole("link", { name: `Back to ${overseen}` }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(overseen);
+  const session = page.locator("[data-ref='admin-user-session']");
+  await expect(session).toHaveCount(1);
+  await expect(session.locator("[data-ref='admin-user-session-apps']")).toHaveText(SEEDED_CLIENT.name);
+  await session.getByRole("button", { name: "End session" }).click();
+
+  await expect(session).toHaveCount(0);
+  await userPage.goto(`${RELYING_ORIGIN}/private`);
+  await expect(userPage).toHaveURL(startsWith(`${AUTH_ORIGIN}/auth/signin?`));
+  await userContext.close();
+});
+
 test("enrolls a passkey on auth-forge after signing in from the relying fixture, then signs back in from the fixture with it in place of the authenticator app", async ({
   context,
   page,

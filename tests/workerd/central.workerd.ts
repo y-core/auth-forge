@@ -10,6 +10,7 @@ import type { Client } from "./driver";
 
 // The apostrophe and ampersand show whether a page escapes the name.
 const APP_NAME = "Fixture Notes & Co's";
+const ADMIN_EMAIL = "admin@example.com";
 const ALIAS_ORIGIN = "https://auth-internal.example";
 // Forge's own retention constant is out of a Playwright spec's reach: its `./auth` ships TypeScript only.
 const PAST_TOMBSTONE_RETENTION_MS = 10 * 365 * 86_400_000;
@@ -46,7 +47,7 @@ test.beforeAll(async () => {
   authDb = (await served.harness.getWorker<{ DB: D1Database }>().getEnv()).DB;
   relyingDb = (await served.harness.getWorker<{ DB: D1Database }>(RELYING).getEnv()).DB;
   await installRelyingSchema(relyingDb);
-  admin = await elevate("admin@example.com");
+  admin = await elevate(ADMIN_EMAIL);
 });
 
 test.afterAll(async () => {
@@ -358,7 +359,51 @@ test("ends the parent session and its sibling child when a child's back-channel 
   expect(await sessionsRevokedOf(userId)).toBe(eventsBefore + 1);
 });
 
-test("carries an account deleted on auth-forge to the fixture's deletion pull through auth-forge's tombstone trigger", async () => {
+test("signs a user out of the fixture once an administrator ends their session from the user's page, recording who ended it", async () => {
+  const email = "ended@example.com";
+  const relying = await signInAtRelying(await member(email));
+  const userId = await accountIdOf(email);
+  const page = `/admin/users/${userId}`;
+
+  const before = await readPrivate(relying);
+  const ended = expectRedirect(await adminPost(page, `${page}/sessions/revoke`), 303);
+  const after = await readPrivate(relying);
+  const events = await authDb
+    .prepare("SELECT lower(hex(admin_id)) AS admin FROM auth_security_events WHERE lower(hex(user_id)) = ? AND type = 'sessions-revoked'")
+    .bind(userId.replaceAll("-", ""))
+    .all<{ admin: string }>();
+
+  expect(before).toEqual({ status: 200, location: null, body: { userId, role: "member" } });
+  expect(ended).toBe(`${page}/edit`);
+  expect(after).toEqual({ status: 302, location: SIGNED_OUT_AT_RELYING, body: "" });
+  expect(events.results).toEqual([{ admin: (await accountIdOf(ADMIN_EMAIL)).replaceAll("-", "") }]);
+});
+
+test("admits a person invited before they had an account at their first /authorize, in the invited role", async () => {
+  const email = "invited@example.com";
+  const roleHeld = () =>
+    authDb
+      .prepare("SELECT role FROM auth_client_grants JOIN auth_users ON auth_users.id = user_id WHERE email = ?")
+      .bind(email)
+      .all<{ role: string }>();
+  const invitations = () => authDb.prepare("SELECT role FROM auth_client_invitations WHERE email_key = ?").bind(email).all<{ role: string }>();
+
+  const accountAtInvite = await accountIdOf(email);
+  await grant(email, "editor");
+  const invited = await invitations();
+  const account = await settle(email);
+  const grantedAtSignUp = await roleHeld();
+  const relying = await signInAtRelying(account);
+
+  expect(accountAtInvite).toBe("");
+  expect(invited.results).toEqual([{ role: "editor" }]);
+  expect(grantedAtSignUp.results).toEqual([]);
+  expect(await readPrivate(relying)).toEqual({ status: 200, location: null, body: { userId: await accountIdOf(email), role: "editor" } });
+  expect((await roleHeld()).results).toEqual([{ role: "editor" }]);
+  expect((await invitations()).results).toEqual([]);
+});
+
+test("carries an account deleted on auth-forge to the fixture's deletion pull through auth-forge's tombstone trigger, naming the administrator in the tombstone", async () => {
   const email = "deleted@example.com";
   await signInAtRelying(await member(email));
   const id = await accountIdOf(email);
@@ -367,12 +412,17 @@ test("carries an account deleted on auth-forge to the fixture's deletion pull th
 
   const removed = await removeAccount(email);
   const tombstones = await tombstonesOf({ deleted: id });
+  const deletedBy = await authDb
+    .prepare("SELECT lower(hex(admin_id)) AS admin FROM auth_user_tombstones WHERE lower(hex(user_id)) = ?")
+    .bind(id.replaceAll("-", ""))
+    .all<{ admin: string }>();
   const pulled = await pullDeletions();
 
   expect(atHead.outcome).toBe("ok");
   expect(expectRedirect(removed, 303)).toBe("/admin/users");
   expect(await accountIdOf(email)).toBe("");
   expect(tombstones).toEqual([{ seq: (cursorBefore ?? 0) + 1, account: "deleted" }]);
+  expect(deletedBy.results).toEqual([{ admin: (await accountIdOf(ADMIN_EMAIL)).replaceAll("-", "") }]);
   expect([pulled.outcome, pulled.records, await relyingCursor()]).toEqual(["ok", [], tombstones[0]?.seq]);
 });
 

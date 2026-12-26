@@ -37,10 +37,21 @@ registers the relying fixture for a test run.
 
 ## 3. Granting access through the admin pages
 
-**An administrator grants a user access on the client's members page, `/admin/clients/<client id>/members`, which the client's page under
-`/admin/clients` links to.** The administrator changes or revokes that grant on the user's grants page, `/admin/users/<user id>/grants`. Who an
-`invite` client admits is `AUTH_CENTRAL.md` §2b, and how the first administrator is claimed is
-[`AUTH_HOST.md`](./AUTH_HOST.md#4-first-administrator-through-the-approval-code) §4.
+**An administrator reaches every admin page from the console's navigation bar, which the Administration row on `/account` opens.** How the first
+administrator is claimed is [`AUTH_HOST.md`](./AUTH_HOST.md#4-first-administrator-through-the-approval-code) §4.
+
+| To | Open |
+| --- | --- |
+| Grant a user access, or invite an address | Apps, the app, then its members page |
+| Change or revoke a user's access | Users, the user, then "Change access" |
+| List the roles the app knows | Apps, then the app |
+
+**List the app's roles once you know them** (`AUTH_CENTRAL.md` §2b).
+
+**When the console reports an address as invited, tell the person yourself.** Why, how long the invitation lasts, how it is claimed and who
+an `invite` client admits are `AUTH_CENTRAL.md` §2b. `tests/workerd/central.workerd.ts` asserts the claim, in its case on an invited person.
+
+**To answer a visitor without access in the app's own page, follow the forge relying README**, "Answering a visitor who has no access".
 
 ## 4. Running both Workers side by side
 

@@ -3,6 +3,7 @@ title: Auth host rulings
 description: "The choices auth-forge makes where forge leaves them to the auth host, each threat to this host with its evidence, and why the browser set runs on fixed ports."
 defers:
   - node_modules/@y-core/forge/docs/AUTH_CENTRAL.md
+  - node_modules/@y-core/forge/docs/AUTH_ADMIN.md
   - node_modules/@y-core/forge/docs/AUTH_MOUNTING.md
   - node_modules/@y-core/forge/docs/AUTH_FLOWS.md
   - node_modules/@y-core/forge/warden/canon/apps/BOUNDARIES.md
@@ -31,7 +32,7 @@ encrypted (`AUTH_MOUNTING.md` §1). That is one reason no log may capture the `C
 | --- | --- | --- |
 | `AUTH_LIMITER` | `auth` and `account.emailChangeConfirm` in `createAuthGuards`, and the approval prompt when it is mounted | Each request can send mail, or spend a guess at a code or a link's token. It is the tightest, because an account's own guess budget does not bound a caller who asks across many accounts (`AUTH_FLOWS.md` §8). |
 | `FRONT_LIMITER` | `account` in `createAuthGuards`, and `createAuthIssuerGuards` | It is the loosest, because every relying app sends its visitors to the front channel for each sign-in and step-up. The account pages share it, because each mutation there already demands a fresh step-up. |
-| `ADMIN_LIMITER` | `admin` in `createAuthGuards`, and `createAuthIssuerAdminGuards` | It covers the administrators' pages, and `/admin/elevate`, which a signed-in user who is no administrator can also reach. |
+| `ADMIN_LIMITER` | `admin` in `createAuthGuards`, and `createAuthIssuerAdminGuards` | It covers every page of the admin console and each write on them, and `/admin/elevate`, which a signed-in user who is no administrator can also reach. |
 
 **`src/auth/app/auth.ts` keys `account.emailChangeConfirm` by name.** Unkeyed, it inherits `account`'s `FRONT_LIMITER`
 (`SECURITY_HARDENING.md` §4e).
@@ -55,7 +56,7 @@ neither add the journey client's origin nor name the app on the auth pages.
 ## 4. First administrator through the approval code
 
 **The auth host shall claim its first administrator through forge's approval, with the `ADMIN_APPROVAL_CODE` secret as the approval's code.** The
-claim succeeds only while no administrator exists (`AUTH_FLOWS.md` §6). An unset or empty secret closes it.
+claim succeeds only while no administrator exists (`AUTH_ADMIN.md` §1). An unset or empty secret closes it.
 
 **A code left in place is a standing risk: if the last administrator is ever lost, anyone who holds it can claim the role.** The operator shall
 therefore delete it after every claim. To claim the first administrator, or to recover from the loss of every administrator:
@@ -140,6 +141,9 @@ covers each guard on each route is [`GUARD_COVERAGE.md`](./GUARD_COVERAGE.md)'s.
 | Grant or cache lag | `AUTH_CENTRAL.md` §6 | forge: `/src/forge/src/auth/relying/services.test.ts` › `createAuthRelyingServices — construction`. forge: `/src/forge/tests/workerd/auth-central.workerd.ts`, its case on a revoked grant |
 | Deletion-feed cron gap | `AUTH_CENTRAL.md` §7; this host's hourly purge, §6 | forge: `/src/forge/tests/workerd/auth-central.workerd.ts`, its case on a cursor below a purged tombstone. forge: `/src/forge/tests/workerd/auth-ephemera.workerd.ts` › `the tombstone sweep` |
 | Admin takeover | The first-administrator claim opens only while no administrator exists and the approval code is set, and the operator deletes the code after the claim (§4) | `tests/workerd/auth.workerd.ts` › `the first administrator, through the approval code`. `tests/seam/auth.test.ts` › `administrator approval with no code configured`. `tests/unit/config.test.ts` › `configStore — ADMIN_APPROVAL_CODE is optional, and a set one is at least 32 characters` |
+| A session left open on a lost or shared device | An administrator ends it from the user's page or the sessions page, `AUTH_ADMIN.md` §3 | `tests/workerd/central.workerd.ts`, its case on an ended session. forge: `/src/forge/src/auth/issuer/admin/fleet.test.ts` › `the sessions page`. The `admin` rows of [`GUARD_COVERAGE.md`](./GUARD_COVERAGE.md#4-admin-groups-under-admin) §4 |
+| An invitation claimed by the wrong person | `AUTH_CENTRAL.md` §2b; this host's hourly purge, §6 | `tests/workerd/central.workerd.ts`, its case on an invited person. `tests/seam/worker.test.ts` › `scheduled`. forge: `/src/forge/src/auth/issuer/stores/invitations.test.ts` › `AuthClientGrantStore.claimInvitation` and `buildAuthInvitationRemoval` |
+| An account deletion nobody answers for | `AUTH_ADMIN.md` §1 | `tests/workerd/central.workerd.ts`, its case on a deleted account. forge: `/src/forge/src/auth/issuer/stores/tombstones.test.ts` › `createAuthUserTombstoneStore — list` |
 
 ## 9. Browser set on fixed ports
 

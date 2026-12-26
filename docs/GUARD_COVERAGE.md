@@ -64,8 +64,12 @@ This repository's suites are in `tests/seam/auth.test.ts`, and forge's in `/src/
 
 ## 4. Admin groups under `/admin`
 
-The groups are `admin` in `createAuthGuards` and the one `createAuthIssuerAdminGuards` builds. `the admin groups' guards` is in
-`tests/seam/auth.test.ts`. `the first administrator, through the approval code` is in
+The groups are `admin` in `createAuthGuards`, over the routes of `adminMap`, and the one `createAuthIssuerAdminGuards` builds, over those of
+`issuerAdminMap`. `src/auth/app/routes.ts` builds both maps. Every row but the two on input validation is a guard that runs on its whole group, so a
+case on one route stands for every route in it. Each write that reads a submitted field validates it itself, so those two rows name a suite for each
+such write.
+
+`the admin groups' guards` is in `tests/seam/auth.test.ts`. `the first administrator, through the approval code` is in
 `tests/workerd/auth.workerd.ts`. Forge's suites are in `/src/forge/src/auth/`.
 
 | Row | Positive case | Negative case |
@@ -73,7 +77,8 @@ The groups are `admin` in `createAuthGuards` and the one `createAuthIssuerAdminG
 | CSRF | `the first administrator, through the approval code` | `the admin groups' guards` |
 | Origin | `the first administrator, through the approval code` | `the admin groups' guards` |
 | Rate limit | `the first administrator, through the approval code` | `the admin groups' guards` |
-| Input validation | forge: `issuer/admin/clients.test.ts` › `the app page's writes` | forge: `issuer/admin/clients.test.ts` › `the app page's writes` |
+| Input validation, `admin` | forge: `web/actions.test.ts` › `createAdminUserActions`, `createAdminUserActions — ending an account's sessions` and `createAdminElevateActions` | forge: `web/actions.test.ts` › `createAdminUserActions — a page rendered before another administrator's change`, `createAdminUserActions — ending an account's sessions` and `createAdminElevateActions` |
+| Input validation, issuer admin | forge: `issuer/admin/clients.test.ts` › `registering an app`, `the app page's writes` and `the roles an app knows`; `issuer/admin/grants.test.ts` › `granting access from an app's members page`, `the pending invitations` and `the access page's writes` | forge: `issuer/admin/clients.test.ts` › `registering an app`, `the app page's writes` and `the roles an app knows`; `issuer/admin/grants.test.ts` › `granting access from an app's members page`, `the pending invitations` and `the access page's writes`. Revoking access, by its schema alone: `issuer/admin/schemas.test.ts` › `the status, member, grant and revoke schemas` |
 | Content type, `admin` | `the admin groups' guards` | forge: `web/mount.test.ts` › `the form Content-Type every auth html route requires, driven through the mount` |
 | Content type, issuer admin | `the admin groups' guards` | forge: `issuer/admin/guards.test.ts` › `the admin pages, mounted — the form Content-Type every write requires` |
 | Body size | `the admin groups' guards` | `the admin groups' guards` |
