@@ -4,6 +4,7 @@ import { assets } from "@assets";
 import { AUTH_OTP_GUESS_CEILING } from "@y-core/forge/auth";
 import { createAuthClientGrantStore, createAuthClientStore } from "@y-core/forge/auth/issuer";
 import { FORM_MAX_BYTES_DEFAULT } from "@y-core/forge/form";
+import type { CloudflareEmailAddress, SendEmailBinding } from "@y-core/forge/services/mail";
 import { createD1Client } from "@y-core/forge/storage/db";
 import { captureLogs, findElement, findElements, findTag, readAttribute, readAttributeValues, readInnerMarkup } from "@y-core/forge/testing";
 import { openBunD1 } from "@y-core/forge/testing/d1/bun";
@@ -179,7 +180,6 @@ describe("auth host rate limits", () => {
 });
 
 const SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
-const MAILCHANNELS_URL = "https://api.mailchannels.net/tx/v1/send";
 
 // A strict build throws on the fixtures' testing secret; siteverify is stubbed, so any other value serves.
 const TURNSTILE_SECRET = "seam-turnstile-secret";
@@ -207,8 +207,8 @@ interface Siteverified {
 }
 
 interface SentMail {
-  readonly from: { readonly email: string; readonly name?: string };
-  readonly to: string;
+  readonly from: CloudflareEmailAddress;
+  readonly to: CloudflareEmailAddress | undefined;
   readonly text: string;
 }
 
@@ -230,22 +230,20 @@ function createFakeNetwork(): void {
       const solved = STAND_IN_TOKEN.exec(asked.response);
       return Response.json(solved === null ? { success: false } : { success: true, action: solved[1], hostname: solved[2] });
     }
-    if (url === MAILCHANNELS_URL) {
-      const body = JSON.parse(String(init?.body)) as {
-        from: SentMail["from"];
-        personalizations: { to: { email: string }[] }[];
-        content: { value: string }[];
-      };
-      sent.push({ from: body.from, to: body.personalizations[0]!.to[0]!.email, text: body.content[0]!.value });
-      return new Response(null, { status: 202 });
-    }
     unexpected.push(url);
     return new Response(null, { status: 599 });
   }) as typeof fetch;
 }
 
+const fakeEmail: SendEmailBinding = {
+  send: (message) => {
+    sent.push({ from: message.from, to: message.to[0], text: message.text ?? "" });
+    return Promise.resolve({ messageId: "seam-message" });
+  },
+};
+
 function sqliteEnv(): AppEnv {
-  return createMinimumEnv({ ...createLimiters(), DB: db.binding, TURNSTILE_SECRET_KEY: TURNSTILE_SECRET });
+  return createMinimumEnv({ ...createLimiters(), DB: db.binding, EMAIL: fakeEmail, TURNSTILE_SECRET_KEY: TURNSTILE_SECRET });
 }
 
 async function seedUser(id: string, email: string): Promise<void> {

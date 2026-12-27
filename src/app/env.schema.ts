@@ -15,6 +15,10 @@ export const EnvSchema = v.object({
     v.custom<D1Database>(() => true),
     createVouchedCheck((x) => typeof x === "object" && x !== null, "must be a D1 database binding"),
   ),
+  EMAIL: v.pipe(
+    v.custom<SendEmail>(() => true),
+    createVouchedCheck((x) => typeof x === "object" && x !== null, "must be a send-email binding"),
+  ),
   AUTH_LIMITER: v.pipe(
     v.custom<RateLimit>(() => true),
     createVouchedCheck((x) => typeof x === "object" && x !== null, "must be a rate-limit binding"),
@@ -39,7 +43,6 @@ export const EnvSchema = v.object({
   APP_KEY_B: v.string(),
   AUTH_KEY_A: v.string(),
   AUTH_KEY_B: v.string(),
-  EMAIL_API_KEY: v.string(),
   TURNSTILE_SECRET_KEY: v.string(),
   TURNSTILE_SITE_KEY: v.string(),
   HEALTH_SECRET: v.string(),

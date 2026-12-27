@@ -89,6 +89,10 @@ dev README, "The dev mailbox").
 **The mailbox is open under `forge cf dev --tests`, whose committed fixture sets the token.** Without `--tests` it opens only when
 `.forge/secrets/provided.json` sets `DEV_MAILBOX_TOKEN`.
 
+**Email Service's "Email preview" shall stay off for `auth-forge.com`.** It stores each sent message, code and link included, for anyone who can
+read the account's dashboard. No test can see the setting, so the operator turns it off ([`DEPLOYMENT.md`](./DEPLOYMENT.md#2b-mail-domain-and-recipients)
+§2b).
+
 **No log shall capture a request's `Cookie` header.** Under cookie storage it carries the session token and the address a visitor typed (§1).
 
 ## 6. Hourly purge of expired auth rows
@@ -119,8 +123,8 @@ so a passkey registered there never reaches production.
 
 **Every build offers the passkey at `optional`, beside the mandatory authenticator app.**
 
-**The Worker shall stay unroutable until it is opened on that hostname.** `wrangler.jsonc` declares no route and no `workers.dev` subdomain, and the
-gate's `exposure` option in `config/steps.config.ts` holds it to that.
+**The deployed Worker shall be reachable only at `auth-forge.com`.** A `workers.dev` or preview address would be a second origin, where the forms
+and the passkeys fail. `tests/unit/exposure.test.ts` asserts it, and that `env.dev` and `env.test` have no route.
 
 ## 8. Security checklist of threats and evidence
 

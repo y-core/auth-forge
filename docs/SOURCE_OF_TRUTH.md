@@ -33,7 +33,7 @@ defers:
 | The database's schemas and their order, and where its seeds, migrations and snapshot live | `config/db.config.ts` |
 | The site's served pages, robots rules and zone allow-list | `config/site.config.ts` |
 | The asset build's inputs, outputs and public paths | `config/assets.config.ts`, `config/paths.ts` |
-| When a schema change recomposes the first migration | `docs/DATABASE.md` |
+| The production setup held outside this repository, the order of the first deployment, and how a commit is deployed after it | `docs/DEPLOYMENT.md` |
 | This host's rulings where forge leaves the choice to it, and its threat checklist | `docs/AUTH_HOST.md` |
 | What a relying app binds, names and registers, and how it runs beside this host | `docs/INTEGRATION.md` |
 

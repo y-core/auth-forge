@@ -14,7 +14,7 @@ export function createDevWiring(): DevWiring {
   const mailbox = createDevMailbox();
   return {
     csp: { scriptSrc: [WRANGLER_LIVE_RELOAD_HASH] },
-    mail: (_config, logger) => mailbox.transport(createLoggingMailTransport({ logger })),
+    mail: (_c, logger) => mailbox.transport(createLoggingMailTransport({ logger })),
     passkeyRpId: (c) => configStore.get(c.env).site.url.hostname,
     mount: (app) => registerDevMailbox(app, mailbox, { token: (c) => configStore.get(c.env).security.devMailboxToken }),
   };

@@ -30,9 +30,6 @@ export const stepsConfig = defineStepsConfig({
         ],
         assetConfig: "config/assets.config.ts",
         workerConfig: "wrangler.jsonc",
-        // Refuses any value that puts this Worker on the internet; opening its hostname relaxes this in the same commit
-        // (`docs/AUTH_HOST.md` §7).
-        exposure: { require: "unroutable" },
         ssrBoundary: { clientDirs: CLIENT_DIRS, serverDirs: SERVER_DIRS, sources: ["src"], entryPoints: ["main.ts"] },
         db: true,
         warden: true,

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { createApp } from "@y-core/forge/app";
 import { createLogger } from "@y-core/forge/logging";
 import { mergeSecurityHeaders, nonceKey } from "@y-core/forge/security";
-import type { MailChannelsConfig, MailMessage } from "@y-core/forge/services/mail";
+import type { CloudflareEmailMessage, MailMessage, SendEmailBinding } from "@y-core/forge/services/mail";
 import { captureLogs, createTestContext } from "@y-core/forge/testing";
 
 import { configStore, securityHeaders } from "../../src/app/config";
@@ -12,45 +12,36 @@ import { fixtures } from "../../src/app/secrets.fixtures";
 import type { AppEnv } from "../../src/app/types";
 import { createConfigEnv } from "../env";
 
-const CONFIG: MailChannelsConfig = {
-  apiKey: "test-mail-api-key",
-  apiUrl: "https://mail.test/tx/v1/send",
-  from: "sender@example.test",
-  senderName: "Test Sender",
-};
-
 const MESSAGE: MailMessage = { to: ["alice@example.test"], subject: "Your sign-in code", text: "Your sign-in code is 424242" };
 
-const realFetch = globalThis.fetch;
-
-function recordFetches(): string[] {
-  const urls: string[] = [];
-  globalThis.fetch = ((input: string) => {
-    urls.push(input);
-    return Promise.resolve(new Response(null, { status: 202 }));
-  }) as unknown as typeof fetch; // warden-allow forge-consumption-upgrade-cast — a test stub standing in for `fetch`
-  return urls;
-}
-
-afterEach(() => {
-  globalThis.fetch = realFetch;
-});
+const ORIGIN = "https://example.com";
 
 function contextServing(origin: string) {
   return createTestContext<AppEnv>(new Request(origin), { env: createConfigEnv({ SITE_ORIGIN: origin }) });
 }
 
+function contextRecordingMail() {
+  const messages: CloudflareEmailMessage[] = [];
+  const EMAIL: SendEmailBinding = {
+    send: (message) => {
+      messages.push(message);
+      return Promise.resolve({ messageId: "m-1" });
+    },
+  };
+  return { messages, c: createTestContext<AppEnv>(new Request(ORIGIN), { env: createConfigEnv({ SITE_ORIGIN: ORIGIN, EMAIL }) }) };
+}
+
 describe("createDevWiring — mail", () => {
-  it("writes a size-only mail.deliver record in an unarmed run, and posts to no provider", async () => {
-    const urls = recordFetches();
+  it("writes a size-only mail.deliver record in an unarmed run, and sends through no binding", async () => {
+    const { c, messages } = contextRecordingMail();
     const { channel, records } = captureLogs();
 
     const sent = await createDevWiring()
-      .mail(CONFIG, createLogger("auth", { channels: [channel] }))
+      .mail(c, createLogger("auth", { channels: [channel] }))
       .send(MESSAGE);
 
     expect(sent).toEqual({ ok: true, data: { provider: "dev", messageId: null } });
-    expect(urls).toEqual([]);
+    expect(messages).toEqual([]);
     expect(records.map(({ timestamp: _timestamp, ...rest }) => rest)).toEqual([
       { level: "info", prefix: "auth", message: "mail.deliver", data: { recipients: 1, bytes: 27 } },
     ]);
@@ -81,15 +72,15 @@ describe("devWiring — in a build nothing armed", () => {
     expect(devWiring().passkeyRpId(contextServing("https://auth-forge.devbox.test:8443"))).toBe("auth-forge.com");
   });
 
-  it("answers the strict wiring, posting mail to MailChannels rather than logging it", async () => {
-    const urls = recordFetches();
+  it("answers the strict wiring, sending mail through the EMAIL binding rather than logging it", async () => {
+    const { c, messages } = contextRecordingMail();
     const { channel, records } = captureLogs();
 
     await devWiring()
-      .mail(CONFIG, createLogger("auth", { channels: [channel] }))
+      .mail(c, createLogger("auth", { channels: [channel] }))
       .send(MESSAGE);
 
-    expect(urls).toEqual(["https://mail.test/tx/v1/send"]);
+    expect(messages.map(({ to }) => to)).toEqual([["alice@example.test"]]);
     expect(records).toEqual([]);
   });
 });
@@ -116,7 +107,7 @@ async function mountedAfterMailing() {
   const wiring = createDevWiring();
   const app = createApp<AppEnv>({ config: configStore });
   wiring.mount?.(app);
-  const transport = wiring.mail(CONFIG, createLogger("auth", { channels: [captureLogs().channel] }));
+  const transport = wiring.mail(contextServing(ORIGIN), createLogger("auth", { channels: [captureLogs().channel] }));
   expect(await transport.send(MESSAGE)).toEqual({ ok: true, data: { provider: "dev", messageId: null } });
   expect(await transport.send({ to: ["bob@example.test"], subject: "Your sign-in code", text: "Your sign-in code is 135790" })).toEqual({
     ok: true,

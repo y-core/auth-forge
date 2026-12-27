@@ -29,7 +29,6 @@ export const secrets = defineSecrets({
     schema: v.pipe(v.string(), v.minLength(32)),
     optional: true,
   },
-  EMAIL_API_KEY: { kind: "provided", source: "an API key from the MailChannels console", schema: v.string(), host: "api.mailchannels.net" },
   TURNSTILE_SECRET_KEY: {
     kind: "provided",
     source: "the Turnstile widget's settings in the Cloudflare dashboard",

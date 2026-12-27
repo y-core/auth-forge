@@ -49,6 +49,8 @@ a runtime-specific type package).
 
 - **`bun run dev:forge` replaces the installed forge with the `/src/forge` checkout.** Run it only to adopt unreleased forge, and again after each
   edit there. `bun i` restores the released forge from `package.json`, and undoes it.
+- **A push to `production` deploys the live Worker, and a push to `main` deploys nothing.** Workers Builds runs it. `docs/DEPLOYMENT.md`
+  holds the setup, the first deployment included, and its §5 how the user deploys a commit.
 - **devctl routes by the top-level `dev` block of `wrangler.jsonc`**, not `env.dev` (the forge cf README, "Setting the dev address in the
   wrangler `dev` block").
 - **The protocol is forge's, not this repository's.** A change to a sign-in flow, the code+PKCE exchange, the back channel or the relying side

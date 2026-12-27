@@ -4,7 +4,6 @@ import { importKeyRing } from "@y-core/forge/crypto/keyring";
 import type { KeyRingResolver } from "@y-core/forge/crypto/keyring";
 import type { OriginProtectionOptions, RateLimitOptions, SecurityHeadersOptions } from "@y-core/forge/security";
 import { BaseUrlConfigSchema, createSharedSecretCheck, deriveRouteKeySuffix, nonceKey, TURNSTILE_CSP } from "@y-core/forge/security";
-import { createMailChannelsConfigSchema } from "@y-core/forge/services/mail";
 import { v } from "@y-core/forge/validation";
 
 import type { RATELIMITS } from "./env.schema";
@@ -26,7 +25,6 @@ export const securityHeaders: SecurityHeadersOptions = {
 const appKey = secret("APP_KEY");
 const authKey = secret("AUTH_KEY");
 const healthSecret = secret("HEALTH_SECRET");
-const emailApiKey = secret("EMAIL_API_KEY");
 const approvalCode = secret("ADMIN_APPROVAL_CODE");
 const devMailboxToken = secret("DEV_MAILBOX_TOKEN");
 
@@ -48,13 +46,13 @@ const AppConfigSchema = v.object({
     approvalCode: approvalCode.schema,
     devMailboxToken: devMailboxToken.schema,
   }),
-  mail: createMailChannelsConfigSchema({ apiKey: emailApiKey.schema }),
+  mail: v.object({ from: v.pipe(v.string(), v.email()) }),
 });
 
 export const appConfig = {
   site: { url: createEnvRef("SITE_ORIGIN"), indexable: createEnvRef("SITE_INDEXABLE"), name: "Auth forge" },
   security: { appKey, authKey, healthSecret, approvalCode, devMailboxToken },
-  mail: { apiKey: emailApiKey, from: createEnvRef("EMAIL_FROM") },
+  mail: { from: createEnvRef("EMAIL_FROM") },
 };
 
 export const configStore = createConfig(appConfig, AppConfigSchema);

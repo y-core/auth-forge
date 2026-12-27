@@ -143,9 +143,8 @@ export function createAuthHost(wiring: Pick<DevWiring, "mail" | "passkeyRpId">, 
     auth: { ring: resolveAuthRing },
     db: (c) => openDb(c.env),
     notifier: (c) => {
-      const config = configStore.get(c.env);
       const logger = createLogger("auth", { channels: logChannels(c.env) });
-      return createMailAuthNotifier(wiring.mail({ ...config.mail, senderName: config.site.name }, logger), { logger });
+      return createMailAuthNotifier(wiring.mail(c, logger), { logger });
     },
     defer: (c) => (work) => c.executionCtx.waitUntil(work),
     confirmUrl: (c, token) =>

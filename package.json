@@ -16,7 +16,7 @@
     "db:compose": "forge db migrate compose",
     "db:lint": "forge db lint",
     "db:migrate": "forge db migrate",
-    "db:reset": "forge db reset --expect auth-forge",
+    "db:reset": "forge db reset --expect AUTH_FORGE_DB",
     "db:restore": "forge db restore",
     "db:schema:check": "forge db schema check",
     "db:seed": "forge db seed apply",
