@@ -3,6 +3,7 @@ title: Deployment
 description: "How auth-forge reaches production: the Workers Builds setup, the API token, the dashboard setup held outside this repository, the order of the first deployment, and how a commit is deployed after it."
 defers:
   - node_modules/@y-core/forge/src/tooling/cf/README.md
+  - node_modules/@y-core/forge/src/tooling/gate/README.md
   - node_modules/@y-core/forge/docs/CLOUDFLARE_TOOLING.md
   - docs/AUTH_HOST.md
   - docs/INTEGRATION.md
@@ -23,7 +24,7 @@ so this table records them:
 | Production branch | `production` |
 | Enable Preview Builds | Off, so no other branch builds, `main` included |
 | Root directory | The repository root, the default |
-| Build command | `bun install --frozen-lockfile && bun run build:assets && bunx forge verify` |
+| Build command | `bun install --frozen-lockfile && bun run build:assets` |
 | Deploy command | `bunx forge cf apply --commit` |
 | API token | `auth-forge-builds` (§1a) |
 | Build secret | `CLOUDFLARE_API_TOKEN`, the value of the same token |
@@ -31,6 +32,11 @@ so this table records them:
 
 **`bunx forge cf apply --help` lists what the deploy command runs, in order.** Its sync step sets the `BUN_VERSION` build variable from
 `packageManager`.
+
+**The build does not run `forge verify`, which departs from `CLOUDFLARE_TOOLING.md` §2 and forge's `cf` README.** They run it in the build, to
+catch a push that the hook in §3d never saw. The build stays short, because `verify:push` tests the commit before the push.
+**Accepted risk:** a push that skips the hook deploys with no test run. The deploy command still checks the secrets, the account resources, the
+zone rules and the bundle.
 
 ### 1a. API token for the host and the builds
 
@@ -105,25 +111,29 @@ Paid and deploy again ([Workers limits](https://developers.cloudflare.com/worker
 
 ## 3. Steps of the first deployment
 
-**Run every command here on the host, never in an agent workspace** (`CLOUDFLARE_TOOLING.md` §1d). Do not move `production` to the commit to
-deploy before step 8.
+**Run every command here on the host, never in an agent workspace** (`CLOUDFLARE_TOOLING.md` §1d), except those that §3b and §3d mark for
+the workspace. Do not move `production` to the commit to deploy before step 9.
 
 1. Complete the dashboard setup in §2.
 2. Create the API token, as §1a sets out.
 3. Prepare the checkout and the shell, as §3a sets out.
 4. Create the account resources and the zone rules, as §3b sets out.
 5. Set each provided secret, as §3c sets out.
-6. Create the `production` branch one commit behind `main`, so that the push in step 8 moves it and starts a build:
+6. Install the push hook, clear the commit and push `main`, as §3d sets out.
+7. In the checkout from §3a, create the `production` branch one commit behind `main`, so that the push in step 9 moves it and starts a build.
+   The hook would refuse that older commit, but this checkout has no hook, and nothing deploys while no build is connected:
 
    ```sh
-   git push origin main
-   git push origin main~1:refs/heads/production
+   git fetch origin
+   git push origin origin/main~1:refs/heads/production
    ```
+
+   Install the hook in this checkout too, with the command in §3d, so that a later push from it cannot deploy an untested commit.
 
    Then connect the repository. In Workers & Pages, open the `auth-forge` Worker that step 4 drafted, select Settings > Builds > Connect,
    and enter the settings in §1. If the repository is not listed, an owner of the `y-core` organization
    installs the Cloudflare Workers & Pages GitHub App on it.
-7. Preview the deployment. If the plan closes with `--commit would stop at step`, or the command exits `1`, fix that step and run it again
+8. Preview the deployment. If the plan closes with `--commit would stop at step`, or the command exits `1`, fix that step and run it again
    before you go on:
 
    ```sh
@@ -131,9 +141,9 @@ deploy before step 8.
    bunx forge cf apply
    ```
 
-8. Deploy the latest commit with `git push origin main:production`. Watch the build under the Worker's Deployments tab, View build history,
-   until it succeeds.
-9. Check the deployment, as §4 sets out, and claim the first administrator there.
+9. In the workspace's checkout, deploy the latest commit with `git push origin main:production`. Watch the build under the Worker's
+   Deployments tab, View build history, until it succeeds.
+10. Check the deployment, as §4 sets out, and claim the first administrator there.
 
 **Deploy auth-forge before any relying app.** An app's deploy fails while the Worker its `AUTH` binding names does not exist. Registering an app is
 [`INTEGRATION.md`](./INTEGRATION.md#2-registering-an-app-as-a-client) §2.
@@ -170,7 +180,8 @@ bunx forge cf sync zone --commit
 ```
 
 1. Copy the new `database_id` into the top-level `D1_DATABASE_ID` var, which no command writes.
-2. Run `bun run verify`, then commit `wrangler.jsonc` on `main`.
+2. Copy `wrangler.jsonc` from this checkout into the one that the agent workspace shares with the host. In the workspace, run
+   `bun run verify:commit`, then commit the file on `main`. Do not push it before §3d.
 
 **These rows are expected before the first deployment.** `drift` for `preview_database_id` names the local placeholder, and no preview is deployed.
 `missing` marks each secret that §3c sets, and `unavailable` marks what the Worker or its builds do not have yet.
@@ -191,6 +202,24 @@ The sync in §3b generated the key slots, so no one enters those.
 
 **Never set `DEV_MAILBOX_TOKEN` in production.** Only the development build reads it.
 
+### 3d. Push hook and `verify:push`
+
+**Push from the checkout that the agent workspace shares with the host, and install the hook there first.** `verify:push` records its pass in the
+`.git` of the checkout it ran in, so the checkout in §3a holds no record. Forge's gate README, "Clearing a commit for a push", says what the hook
+refuses.
+
+1. In the workspace, run `bun install --frozen-lockfile`, so that `node_modules` holds the hook of the installed forge.
+2. On the host, in the same checkout, install the hook. Forge's gate README, "Installing the hook on the host", says what to read first, what to do
+   if git is too old, and when to install it again:
+
+   ```sh
+   sh node_modules/@y-core/forge/src/tooling/gate/hooks/install.sh
+   ```
+
+3. In the workspace, with the commit from §3b checked out and nothing uncommitted, run `bun run verify:push`, or ask an agent to run it for this
+   deployment. A pass prints `<commit> may be pushed`.
+4. On the host, in the same checkout, run `git push origin main`, which deploys nothing.
+
 ## 4. Checks after a first deployment
 
 **Do these in order.** The certificate can take some minutes after the build succeeds.
@@ -208,8 +237,12 @@ The sync in §3b generated the key slots, so no one enters those.
 
 ## 5. Deploying a commit to production
 
-**To deploy, move the `production` branch forward to a commit on `main`, the latest or one you name.** Run it on the host. No version or tag is
-needed, and nobody commits to `production` itself:
+**To deploy, move the `production` branch forward to a commit on `main`, the latest or one you name.** No version or tag is
+needed, and nobody commits to `production` itself.
+
+First clear the commit: in the workspace, with it checked out and nothing uncommitted, run `bun run verify:push`, or ask an agent to run it for
+the deploy. Forge's `cf` README, "Going live", says when an earlier commit needs its own pass. Then push on the host, from the workspace's checkout
+(§3d), each branch on its own and `main` first:
 
 ```sh
 git push origin main                              # publishes the work, and deploys nothing
@@ -226,5 +259,5 @@ applied (`bunx forge cf apply --help` lists the migrate step). To undo a change,
 **When you revert a commit that added a migration, keep its file under `config/db/migrations/`.** If an applied migration's file is missing, every
 deploy stops at the migrate step. Reverse its schema change with a new migration (`DATABASE_MANAGEMENT.md` §1).
 
-**Restrict who can push to `production`** with a GitHub branch ruleset that also blocks force pushes and deletion, because a push there deploys the
-live Worker.
+**If the GitHub plan allows a branch ruleset on this repository, restrict who can push to `main` and `production`**, and block force
+pushes and deletion. The hook alone does not stop every push (`CLOUDFLARE_TOOLING.md` §2).

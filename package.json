@@ -32,12 +32,13 @@
     "test:workerd": "playwright test --project=workerd",
     "types:assets": "forge verify --only types:assets",
     "verify": "forge verify",
-    "verify:scheduled": "forge verify --tier scheduled",
-    "verify:static": "forge verify --tier static",
-    "verify:unit": "forge verify --tier unit"
+    "verify:commit": "forge verify --tier runtime",
+    "verify:edit": "forge verify --tier static",
+    "verify:push": "forge verify --tier scheduled",
+    "verify:review": "forge verify --tier unit"
   },
   "dependencies": {
-    "@y-core/forge": "https://pkg-forge.ysite.workers.dev/v0.8.14/y-core-forge-0.8.14.tgz"
+    "@y-core/forge": "https://pkg-forge.ysite.workers.dev/v0.8.16/y-core-forge-0.8.16.tgz"
   },
   "devDependencies": {
     "@playwright/test": "1.66.1",

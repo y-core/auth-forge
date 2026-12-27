@@ -23,8 +23,10 @@ around**: no override flag the user did not name, no hand-typed version, no hand
    with the task in `doing`: read the log, and file a defect the gate found as its own bug.
 4. **Review it.** Hand the task off with the `handoff` skill and the scope `HEAD~1..HEAD`. Its resolution also names the release gate that
    passed. A clean verdict closes the task with no further gate or commit (`AGENT_WORKFLOW.md` §4b).
-5. **Tell the user** the version, the release commit and the tag. Publishing is theirs, from the host: `git push && git push --tags`. Do not run
-   it or offer an alternative.
+5. **Tell the user** the version, the release commit and the tag. Publishing is theirs, from the host, `main` first because the tag must name a
+   commit on it: `git push origin main`, then `git push origin refs/tags/v<version>`. Do not run it or offer an alternative. In an application,
+   add that this publishes the release and does not deploy it: the app deploys only from its `production` branch (forge's
+   `docs/CLOUDFLARE_TOOLING.md` §2).
 
 ## On a review finding
 

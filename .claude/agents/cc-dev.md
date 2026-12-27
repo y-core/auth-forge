@@ -37,7 +37,7 @@ The canon owns every convention: naming is `CODE_RULES.md` §1d and §7, casing 
 §1 and §5, placement `CLAUDE.md`'s "Where new code goes". Before a rule decides your change, read its section and cite it
 (`AGENT_GUIDE.md` §1). The gate and the register hold the rest while you write:
 
-- Run `bun run verify:static` after each step. `bun run verify --json` prints only the failures, each with its rule id.
+- Run `bun run verify:edit` after each step. `bun run verify --json` prints only the failures, each with its rule id.
 - `warden check --diff main` runs the register's patterns over your change. Read a `warn` hit against its triage.
 - If you do not understand a finding, read the rationale section it names. The comment budget (`CODE_RULES.md` §5) is gated:
   the first fix for an unclear line is a better name or a smaller function, never a comment.
@@ -66,7 +66,10 @@ What your change teaches lands where `AGENT_GUIDE.md` §8 places it, and nowhere
 
 ## Verification
 
-Before the task goes to review, run `bun run verify:unit` and stream its output to a file. Then report `task check: verify --tier unit green`
+**A fix starts from its failing test**, and a new guard's test is seen to fail with the guard removed (`CODE_RULES.md` §4c). Return both as red
+proof.
+
+Before the task goes to review, run `bun run verify:review` and stream its output to a file. Then report `task check: verify --tier unit green`
 (`AGENT_WORKFLOW.md` §4). The full gate is `cc-tester`'s. A browser spec is one spec on one engine, only where a UI change needs confirming —
 `TESTING.md` §6e.
 
@@ -76,6 +79,7 @@ Update the ledger once the task check is green (`AGENT_WORKFLOW.md` §5).
 
 - **The plan is silent on a placement or a public signature** — ask `cc-plan`; a guessed layer is work to undo.
 - **The change needs something the library does not expose** — an upstream question (`FORGE_CONSUMPTION.md` §3a), not a local helper.
+- **The plan waits for the user's agreement, and your brief does not say it was given** — return without writing code (`AGENT_WORKFLOW.md` §1c).
 - **A runtime dependency would be added** — get approval first.
 - **A plan step contradicts a documented boundary** — the boundary wins; report the conflict.
 - **A step would edit the canon** — it ships in the installed package, and a change there is released everywhere at once (`AGENT_GUIDE.md` §6d);
@@ -102,6 +106,9 @@ Update the ledger once the task check is green (`AGENT_WORKFLOW.md` §5).
 
 ## New modules
 - <path> → <layer>, imported by its own path and never through a barrel, or "none"
+
+## Red proof
+- <test name> — <what was absent: the fix or the guard> — <the failure line>, or "none: no fix and no new guard"
 
 ## Verification
 <"task check: verify --tier unit green" — or cc-tester's verdict, verbatim>

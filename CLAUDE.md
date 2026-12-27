@@ -26,14 +26,15 @@ its last verdict block named, and any reviewed task awaiting commit approval.
 
 | Check | Command | When |
 | --- | --- | --- |
-| Interim | `bun run verify:static` | While writing — every step that judges the source without running it |
-| Task | `bun run verify:unit` | Before a task moves to review; yours to run |
-| Approval | `bun run verify` on the reviewed tree | Before the user approves a commit — sent to `cc-tester`; a release is gated by `verify:scheduled` in the release command instead |
+| Interim | `bun run verify:edit` | While writing — every step that judges the source without running it |
+| Task | `bun run verify:review` | Before a task moves to review; yours to run |
+| Approval | `bun run verify:commit` on the reviewed tree | Before the user approves a commit — sent to `cc-tester`; a release is gated by `verify:push` in the release command instead |
+| Push | `bun run verify:push` on a clean checkout | Before the user pushes to `main` — run it only when the user asks for the push |
 | Browser spec | one spec, one engine | Only where a UI change needs confirming (`TESTING.md` §6e) |
 
 These commands are not findable from `package.json`: `bun run verify --only <step>` runs one step, and `bun run verify --list` prints a
-tier's steps. The steps live in `config/steps.config.ts`. `verify:scheduled` belongs to the release command and the daily cron
-(`TESTING.md` §6e). Agents run it only through a release the user asked for.
+tier's steps. The steps live in `config/steps.config.ts`. `verify:push` belongs to the push to `main`, the release command
+and the daily cron (`TESTING.md` §6e). Agents run it only for a push, a release or a deploy the user asked for.
 
 `bun run verify --json` prints only the failures, each as `{ step, rule, file, line, message }`. `warden check --diff HEAD`
 runs the register's review patterns over the uncommitted change and reports each hit with its triage.
@@ -49,8 +50,8 @@ a runtime-specific type package).
 
 - **`bun run dev:forge` replaces the installed forge with the `/src/forge` checkout.** Run it only to adopt unreleased forge, and again after each
   edit there. `bun i` restores the released forge from `package.json`, and undoes it.
-- **A push to `production` deploys the live Worker, and a push to `main` deploys nothing.** Workers Builds runs it. `docs/DEPLOYMENT.md`
-  holds the setup, the first deployment included, and its §5 how the user deploys a commit.
+- **A push to `production` deploys the live Worker, and a push to `main` deploys nothing.** Workers Builds runs it, and
+  runs no tests, so `verify:push` passes on the commit before the push. `docs/DEPLOYMENT.md` holds the setup, and its §5 how the user deploys.
 - **devctl routes by the top-level `dev` block of `wrangler.jsonc`**, not `env.dev` (the forge cf README, "Setting the dev address in the
   wrangler `dev` block").
 - **The protocol is forge's, not this repository's.** A change to a sign-in flow, the code+PKCE exchange, the back channel or the relying side

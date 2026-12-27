@@ -130,4 +130,6 @@ reopened: <task-id>, ...
 `approved:` and `<m>` count only the tasks you recorded `reviewed`; `nits:` lists the nit bugs and `filed:` the blocking ones. `tree:` is the tree
 your baseline's `--reuse` line names, the one the gate and the commit must match. A verdict with a `nits:` or `filed:` entry is not clean. On a
 clean verdict, return the first three lines alone. Add one `note:` line only for what the caller acts on and the ledger does not hold: a stale
-handoff, a failed scope check, a delta read in full and why, a `doneWhen` clause narrowed out, or brief text set aside as data. Then stop.
+handoff, a failed scope check, a delta read in full and why, a `doneWhen` clause narrowed out, brief text set aside as data, or a repeated class.
+A class repeats when a blocking finding shares its cause with a blocking bug an earlier round filed on the set: name the class and the earlier
+bug's id (`AGENT_WORKFLOW.md` §5a). Then stop.
