@@ -167,18 +167,35 @@ the workspace. Do not move `production` to the commit to deploy before step 9.
 
 ### 3b. Account resources and zone rules
 
-**Decide where the D1 database lives first, because its jurisdiction or location can be set only at creation**
-([D1 data location](https://developers.cloudflare.com/d1/configuration/data-location/)):
+**Create the database and the backup bucket in the dashboard before the sync, because neither can be moved later.** A sync that creates one leaves
+its location to Cloudflare. R2 also keeps the first location of a bucket name, even after you delete the bucket.
 
-| Choice | What to do before the sync |
-| --- | --- |
-| Close to where you run the sync | Nothing. This is Cloudflare's default. |
-| A jurisdiction | Set `jurisdiction` on the top-level `d1_databases` entry in `wrangler.jsonc`. |
-| A location hint | Create the database in the dashboard, on the D1 page, with that location and the name `AUTH_FORGE_DB`. The sync finds it by that name. |
+| Page | Name | Location |
+| --- | --- | --- |
+| D1 | `AUTH_FORGE_DB` | Western Europe |
+| R2 | `auth-forge-backups` | Western Europe |
+
+Each choice is a hint ([D1 data location](https://developers.cloudflare.com/d1/configuration/data-location/),
+[R2 data location](https://developers.cloudflare.com/r2/reference/data-location/)), so check where each one is:
 
 ```sh
-bunx forge cf sync                  # preview: AUTH_FORGE_DB and auth-forge-backups read `create on --commit`
-bunx forge cf sync --commit         # creates D1, R2 and the key slots, and writes the database id
+API="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID"
+curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$API/d1/database/AUTH_FORGE_DB?fields=name,running_in_region"
+curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$API/r2/buckets/auth-forge-backups"
+```
+
+`running_in_region` and `location` shall both name `WEUR`. If the database is elsewhere, delete it while it is empty and create it again. If the
+bucket is elsewhere, create one under a new name and set that name as each `bucket_name` in `wrangler.jsonc`.
+
+**The database is in Western Europe because D1 has no African location**, and `placement.region` in `wrangler.jsonc` follows it. Placement moves
+page requests only: `AuthBackChannel` calls and the scheduled purge do not run in the placed region
+([Placement](https://developers.cloudflare.com/workers/configuration/placement/)).
+
+If the preview below reads `create on --commit` for either one, stop, because the sync did not find it.
+
+```sh
+bunx forge cf sync                  # preview: AUTH_FORGE_DB reads `drift`, and auth-forge-backups `in sync`
+bunx forge cf sync --commit         # creates the key slots, and writes the database id
 bunx forge cf sync zone             # preview: every rule made by hand reads `kept`
 bunx forge cf sync zone --commit
 ```
@@ -231,6 +248,7 @@ refuses.
 | --- | --- |
 | Open `https://auth-forge.com/auth/signin` | The page loads with a valid certificate, and the Turnstile widget passes |
 | Open `http://auth-forge.com/auth/signin` | It redirects to `https` |
+| Run `curl -sI https://auth-forge.com/auth/signin` | The `cf-placement` header names a Western European airport code, such as `remote-FRA` |
 | Open the Worker's `workers.dev` address | Nothing answers |
 | Request `https://auth-forge.com/api/health/deep` with the `x-health-secret` header | `200`, and every check healthy |
 | Sign up at `/auth/signup` with an address that can receive mail (§2b) | The code arrives, and the message's headers show SPF, DKIM and DMARC passing |
@@ -295,10 +313,11 @@ so an app that pulls deletions could remove that person's rows (`DATABASE_BACKUP
 | Case | Command |
 | --- | --- |
 | The point is within D1 Time Travel's window | `bunx forge db bookmark restore --target remote --bookmark <bookmark>`. The bookmark is in the dump's name, and in the `undo:` line that the migration printed |
-| The point is older, or the dump needs checking first | `bunx forge db restore --from <key> --target remote`, then `bunx forge db promote --target remote --restored <id>` |
+| The point is older, or the dump needs checking first | Create an empty database under a new name, and check its region, as §3b sets out. Then run `bunx forge db restore --from <key> --target remote --into standby:<id>`, and `bunx forge db promote --target remote --restored <id>` |
 
 **The first rewrites the live database in place, and prints its undo.** The second leaves it untouched: promotion points the binding in
-`wrangler.jsonc` at the restored one, so commit the file and deploy it (§5). `DATABASE_BACKUPS.md` §4 owns the order and the checks.
+`wrangler.jsonc` at the restored one, so commit the file and deploy it (§5). Without `--into`, the restore creates a database with no location hint.
+`DATABASE_BACKUPS.md` §4 owns the order and the checks.
 
 ## 7. Upgrading behind maintenance mode
 

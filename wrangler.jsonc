@@ -15,6 +15,8 @@
     "EMAIL_FROM": "no-reply@auth-forge.com",
   },
   "preview_urls": false,
+  // Follows the location of the D1 database (docs/DEPLOYMENT.md §3b).
+  "placement": { "region": "aws:eu-central-1" },
   "routes": [{ "pattern": "auth-forge.com", "custom_domain": true }],
   // warden-allow apps-testing-port-in-runner — the app's own dev port, not a browser run's
   "dev": { "ip": "0.0.0.0", "port": 8787, "local_protocol": "https" },
