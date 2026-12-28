@@ -93,8 +93,9 @@ dev README, "The dev mailbox").
 read the account's dashboard. No test can see the setting, so the operator turns it off
 ([`DEPLOYMENT.md`](./DEPLOYMENT.md#2b-mail-domain-and-recipients) §2b).
 
-**The auth logger shall mask what the request logger masks, except the key `code`.** In its records `code` is the mail provider's error code, which
-an operator needs to see why no mail arrived. `src/app/config.ts` holds both policies, and `tests/unit/log-redaction.test.ts` asserts them.
+**The auth logger shall mask what the request logger masks, except the key `code`.** In its records `code` is an error code, the mail
+provider's or an auth store's, which an operator needs to see why no mail arrived or a store call failed.
+`src/app/config.ts` holds both policies, and `tests/unit/log-redaction.test.ts` asserts them.
 
 **No log shall capture a request's `Cookie` header.** Under cookie storage it carries the session token and the address a visitor typed (§1).
 

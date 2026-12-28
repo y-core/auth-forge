@@ -16,7 +16,7 @@ defers:
 | Binding and var types | `src/app/env.schema.ts`, generated from `wrangler.jsonc` by `forge cf gen env` |
 | Vars a deployment may leave unset | `config/env.config.ts` |
 | Secret declarations and the lifetimes a key rotation waits out | `src/app/secrets.ts` |
-| The config schema, canonical origin, site name, production CSP, origin allowlist, key rings, health-check access, log redaction and rate-limit policies | `src/app/config.ts` |
+| The config schema, canonical origin, site name, production CSP, origin allowlist, key rings, health-check access, log redaction, rate-limit policies, slow-query threshold and authenticator-secret idle period | `src/app/config.ts` |
 | The CSP additions, mail transport and passkey RP ID of each build, and the alias that selects them | `src/app/relax.dev.ts`, `src/app/relax.strict.ts`, `package.json` `imports` |
 | The global middleware chain, and what maintenance leaves open | `src/app/middleware.ts` |
 | The composition root, and the order of middleware, routes and assets | `src/worker.ts` |

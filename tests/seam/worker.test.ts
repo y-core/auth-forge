@@ -14,7 +14,8 @@ import {
 import type { LogChannel } from "@y-core/forge/logging";
 import { createRouter, Route } from "@y-core/forge/router";
 import { createD1Client } from "@y-core/forge/storage/db";
-import { captureLogs, createFakeExecutionContext } from "@y-core/forge/testing";
+import type { D1DatabaseLike, D1PreparedStatement } from "@y-core/forge/storage/db";
+import { captureLogs, createFakeAuthD1, createFakeExecutionContext } from "@y-core/forge/testing";
 import { openBunD1 } from "@y-core/forge/testing/d1/bun";
 import type { TestD1 } from "@y-core/forge/testing/d1/bun";
 import { matchesAllowExpression } from "@y-core/forge/testing/zone";
@@ -47,6 +48,66 @@ describe("AuthBackChannel", () => {
     const entrypoint = new AuthBackChannel(createFakeExecutionContext() as never, createMinimumEnv());
 
     expect(await entrypoint.userExists(undefined)).toEqual({ ok: false, error: "invalid_client" });
+  });
+});
+
+const CREDENTIALS = { clientId: "01890a5d-ac96-774b-bcce-b302099a8060", clientSecret: "s".repeat(43) };
+
+function callUserExists(DB: D1DatabaseLike) {
+  const capture = captureLogs();
+  const { backChannel } = createWorker(securityHeaders, () => [capture.channel]);
+  const call = { env: createMinimumEnv({ DB }), waitUntil: () => {} };
+  return { records: capture.records, answer: backChannel.userExists(CREDENTIALS, call) };
+}
+
+describe("the back channel's log", () => {
+  it("takes a failed client read through the app's channels, and the call answers unavailable", async () => {
+    const { records, answer } = callUserExists(createFakeFailingD1("auth_clients"));
+
+    expect(await answer).toEqual({ ok: false, error: "unavailable" });
+    expect(records).toMatchObject([
+      { level: "error", prefix: "auth", message: "auth back channel failure", data: { code: "unavailable", operation: "clients.findById" } },
+    ]);
+  });
+});
+
+function createFakeTimedD1(durationMs: number) {
+  const prepared: string[] = [];
+  const time = (statement: D1PreparedStatement): D1PreparedStatement => ({
+    bind: (...values) => time(statement.bind(...values)),
+    run: async () => withDuration(await statement.run()),
+    all: async <T>() => withDuration(await statement.all<T>()),
+  });
+  const withDuration = <R extends { meta: object }>(result: R): R => ({ ...result, meta: { ...result.meta, duration: durationMs } });
+  const inner = createFakeAuthD1([]);
+  const DB: D1DatabaseLike = {
+    prepare: (sql) => {
+      prepared.push(sql);
+      return time(inner.prepare(sql));
+    },
+    batch: async <T>(statements: D1PreparedStatement[]) => (await inner.batch<T>(statements)).map(withDuration),
+  };
+  return { DB, prepared };
+}
+
+describe("a slow D1 query", () => {
+  it("logs one d1.query warning holding the SQL text and no bound value, once D1 reports it over 100 ms", async () => {
+    const { DB, prepared } = createFakeTimedD1(101);
+    const { records, answer } = callUserExists(DB);
+
+    expect(await answer).toEqual({ ok: false, error: "invalid_client" });
+    expect(prepared).toHaveLength(1);
+    expect(records).toMatchObject([{ level: "warn", prefix: "auth", message: "d1.query" }]);
+    expect(records[0]?.data).toEqual({ op: "queryOne", sql: prepared[0], attempts: 1, rowsRead: 0, rowsWritten: 0, durationMs: 101 });
+  });
+
+  it("logs nothing for a query D1 reports at 100 ms", async () => {
+    const { DB, prepared } = createFakeTimedD1(100);
+    const { records, answer } = callUserExists(DB);
+
+    expect(await answer).toEqual({ ok: false, error: "invalid_client" });
+    expect(prepared).toHaveLength(1);
+    expect(records).toEqual([]);
   });
 });
 

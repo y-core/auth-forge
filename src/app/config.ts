@@ -72,6 +72,9 @@ export const resolveAuthRing: KeyRingResolver<AppEnv> = (env) => importAuthKeyRi
 /** 90 days: how long an authenticator-app secret sealed under a retired `AUTH_KEY` may go unverified before the purge drops it. */
 export const TOTP_SECRET_IDLE_MS = 90 * 86_400_000;
 
+/** The D1-reported SQL time, network excluded, past which a query is logged as a warning. */
+export const SLOW_QUERY_MS = 100;
+
 export const authLimit: RateLimitOptions<AppEnv> = { binding: "AUTH_LIMITER" satisfies keyof typeof RATELIMITS, keySuffix: deriveRouteKeySuffix };
 
 export const frontLimit: RateLimitOptions<AppEnv> = { binding: "FRONT_LIMITER" satisfies keyof typeof RATELIMITS, keySuffix: deriveRouteKeySuffix };

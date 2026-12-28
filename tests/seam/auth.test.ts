@@ -100,6 +100,26 @@ describe("auth host mount", () => {
   );
 });
 
+describe("the sign-in page while the client store is down", () => {
+  it("still renders for a visitor /authorize sent, and logs the failed client read through the app's channels", async () => {
+    const capture = captureLogs();
+    const next = AUTHORIZE.replace("client_id=notes", "client_id=01890a5d-ac96-774b-bcce-b302099a8060");
+    const env = createMinimumEnv({ ...createLimiters(), DB: createFakeFailingD1("auth_clients") });
+
+    const response = await createWorker(securityHeaders, () => [capture.channel]).app.request(
+      `${SITE_ORIGIN}/auth/signin?${new URLSearchParams({ next }).toString()}`,
+      { headers: { "CF-Connecting-IP": CLIENT_IP } },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    expect(readAttribute(await response.text(), "type", 'name="email"')).toBe("email");
+    expect(capture.records.filter((record) => record.level === "error")).toMatchObject([
+      { prefix: "auth", message: "auth issuer journey client read failed", data: { code: "unavailable", operation: "clients.findById" } },
+    ]);
+  });
+});
+
 describe("auth host rate limits", () => {
   it("answers the 11th sign-in POST from one client with 429, while /authorize from that client is still served", async () => {
     const env = createAuthEnv();

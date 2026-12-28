@@ -41,6 +41,7 @@ import type { AppContext } from "@y-core/forge/context";
 import { err } from "@y-core/forge/result";
 import { createAnonymousSession } from "@y-core/forge/session";
 import { createD1Client, createSchemaHealthCheck, sql } from "@y-core/forge/storage/db";
+import type { D1Client } from "@y-core/forge/storage/db";
 
 import {
   adminLimit,
@@ -51,6 +52,7 @@ import {
   originPolicy,
   resolveAuthRing,
   resolveCsrfRing,
+  SLOW_QUERY_MS,
   TOTP_SECRET_IDLE_MS,
 } from "../../app/config";
 import type { AppEnv, AppLogChannels, DevWiring } from "../../app/types";
@@ -71,9 +73,16 @@ export interface AuthHost {
 const paths = { auth: createAuthPaths(authMap), account: createAuthPaths(accountMap), admin: createAuthPaths(adminMap) };
 const brand: AuthBrand = { name: appConfig.site.name };
 
-function openDb(env: AppEnv) {
-  // warden-allow apps-code-review-raw-env — `DB` is a binding, not a secret or a scalar setting
-  return createD1Client(env.DB);
+type OpenDb = (env: AppEnv) => D1Client;
+
+function createDbOpener(logChannels: AppLogChannels): OpenDb {
+  return (env) =>
+    // warden-allow apps-code-review-raw-env — `DB` is a binding, not a secret or a scalar setting
+    createD1Client(env.DB, {
+      slowQueryMs: SLOW_QUERY_MS,
+      // Below `warn` the client logs every query it runs.
+      logger: createAuthLogger(logChannels, env, { minLevel: "warn" }),
+    });
 }
 
 function secondFactorOffers(rpId: DevWiring["passkeyRpId"]): AuthSecondFactorOffers<AppEnv> {
@@ -89,7 +98,7 @@ function secondFactorOffers(rpId: DevWiring["passkeyRpId"]): AuthSecondFactorOff
   };
 }
 
-function createAuthPurge(offers: AuthSecondFactorOffers<AppEnv>, logChannels: AppLogChannels): AuthHost["purge"] {
+function createAuthPurge(offers: AuthSecondFactorOffers<AppEnv>, openDb: OpenDb, logChannels: AppLogChannels): AuthHost["purge"] {
   const factors = listAuthSecondFactorKinds(offers);
   return async (env, at) => {
     const db = openDb(env);
@@ -127,7 +136,7 @@ function createAuthPurge(offers: AuthSecondFactorOffers<AppEnv>, logChannels: Ap
   };
 }
 
-function createAuthHealthChecks(): AuthHost["healthChecks"] {
+function createAuthHealthChecks(openDb: OpenDb): AuthHost["healthChecks"] {
   return {
     // Reads a table, because `SELECT 1` and the schema check both pass on a database no migration has reached.
     db: async (c) => (await openDb(c.env).queryOne(sql`SELECT id FROM auth_users LIMIT 1`)).ok,
@@ -136,9 +145,11 @@ function createAuthHealthChecks(): AuthHost["healthChecks"] {
   };
 }
 
-function issuerStores(c: AppContext<AppEnv>): AuthIssuerStores & Pick<AuthIssuerAdminStores, "clients" | "grants"> {
-  const db = openDb(c.env);
-  return { clients: createAuthClientStore(db), grants: createAuthClientGrantStore(db), codes: createAuthCodeStore(db) };
+function createIssuerStores(openDb: OpenDb) {
+  return (c: AppContext<AppEnv>): AuthIssuerStores & Pick<AuthIssuerAdminStores, "clients" | "grants"> => {
+    const db = openDb(c.env);
+    return { clients: createAuthClientStore(db), grants: createAuthClientGrantStore(db), codes: createAuthCodeStore(db) };
+  };
 }
 
 function closeUnderMaintenance(service: AuthBackChannelService<AppEnv>): AuthBackChannelService<AppEnv> {
@@ -157,6 +168,8 @@ function closeUnderMaintenance(service: AuthBackChannelService<AppEnv>): AuthBac
 }
 
 export function createAuthHost(wiring: Pick<DevWiring, "mail" | "passkeyRpId">, logChannels: AppLogChannels): AuthHost {
+  const openDb = createDbOpener(logChannels);
+  const issuerStores = createIssuerStores(openDb);
   const offers = secondFactorOffers(wiring.passkeyRpId);
   const resolveServices = createAuthRequestServices<AppEnv>({
     auth: { ring: resolveAuthRing },
@@ -188,7 +201,7 @@ export function createAuthHost(wiring: Pick<DevWiring, "mail" | "passkeyRpId">, 
     icon: CoreIcon,
     settledPath: paths.account.factors(),
     turnstile: {},
-    journey: createAuthIssuerJourney<AppEnv>({ routes: issuerMap, stores: issuerStores }),
+    journey: createAuthIssuerJourney<AppEnv>({ routes: issuerMap, stores: issuerStores, logger: (c) => createAuthLogger(logChannels, c.env) }),
     console: createAuthIssuerConsole<AppEnv>({ routes: issuerAdminMap, paths, store: consoleStore, icon: CoreIcon }),
     brand,
   };
@@ -247,8 +260,10 @@ export function createAuthHost(wiring: Pick<DevWiring, "mail" | "passkeyRpId">, 
       registerAuthIssuerAdmin(app, issuerAdminMap, { auth: options, stores: issuerAdminStores, icon: CoreIcon });
     },
     // The request gate never sees an RPC call, so the back channel closes here (`docs/AUTH_HOST.md` §10).
-    backChannel: closeUnderMaintenance(createAuthBackChannelService<AppEnv>({ db: openDb, services: resolveServices })),
-    healthChecks: createAuthHealthChecks(),
-    purge: createAuthPurge(offers, logChannels),
+    backChannel: closeUnderMaintenance(
+      createAuthBackChannelService<AppEnv>({ db: openDb, services: resolveServices, logger: (env) => createAuthLogger(logChannels, env) }),
+    ),
+    healthChecks: createAuthHealthChecks(openDb),
+    purge: createAuthPurge(offers, openDb, logChannels),
   };
 }
