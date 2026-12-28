@@ -1,7 +1,7 @@
 {
   "version": 6,
   "desired": {
-    "@y-core/forge/auth/schema.sql": "ae6ff02907e1f2bc0ed54f7a16d0f66aaaf9ffa16bc1b21f2ca1d56cb7f66efe",
+    "@y-core/forge/auth/schema.sql": "15b90b851230b5450703f6d8dd52086295e73b592d6603e0181ee8cf9952097e",
     "@y-core/forge/auth/issuer/schema.sql": "ad6b47606e38870fd4d9a1974ff86e16b286311e7a57f98798e973b5dea029bc"
   },
   "declared": {
@@ -17,6 +17,7 @@
       "auth_credentials_user_id",
       "auth_factors",
       "auth_factors_failed",
+      "auth_factors_sealed_under",
       "auth_factors_user_kind",
       "auth_identity_links",
       "auth_identity_links_provider_subject",
@@ -62,5 +63,5 @@
       "auth_clients_slug"
     ]
   },
-  "migrationsDigest": "73657b3a1aa40d5e9ba9acb2a38b540c2f187ca9766c314bc5d52048df357f28"
+  "migrationsDigest": "1d8e4348c56fa249a52eb54822198a579db6ce8299160f32fbf9ae7848807bef"
 }
