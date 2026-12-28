@@ -1,3 +1,4 @@
+import { MAINTENANCE_SECRET } from "@y-core/forge/app";
 import { APPROVAL_TTL_MS, AUTH_OTP_TTL_MS, AUTH_OTP_UNLOCK_TTL_MS } from "@y-core/forge/auth";
 import { defineSecrets } from "@y-core/forge/config";
 import { CSRF_MAX_AGE_MS_DEFAULT } from "@y-core/forge/form";
@@ -41,6 +42,7 @@ export const secrets = defineSecrets({
     source: `the header value an uptime monitor sends to the deep health check — ${OPENSSL_HEX}`,
     schema: v.pipe(v.string(), v.minLength(32)),
   },
+  MAINTENANCE_MODE: MAINTENANCE_SECRET,
 });
 
 export const { secret } = secrets;

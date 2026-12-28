@@ -25,7 +25,8 @@ export function serveAuthForge(): Promise<ServedWorker> {
     entry: "./tests/workerd/entry.ts",
     // A relying app's `issuer` is an https origin.
     protocol: "https",
-    secrets: { TURNSTILE_SECRET_KEY: "workerd-turnstile-secret" },
+    // `secrets.required` names the switch and the fixtures leave it out; empty is maintenance off.
+    secrets: { TURNSTILE_SECRET_KEY: "workerd-turnstile-secret", MAINTENANCE_MODE: "" },
     with: [{ config: "./tests/fixtures/relying/wrangler.jsonc", secretsModule: "secrets.ts" }],
   });
 }

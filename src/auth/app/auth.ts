@@ -1,6 +1,8 @@
 import { CoreIcon } from "@assets";
+import { isUnderMaintenance } from "@y-core/forge/app";
 import type { Forge, HealthCheckFn, MiddlewareContribution } from "@y-core/forge/app";
 import { AuthStoreError, createMailAuthNotifier, purgeAuthEphemera, purgeStaleTotpSecrets } from "@y-core/forge/auth";
+import type { AuthBackChannelResult } from "@y-core/forge/auth";
 import {
   createAuthBackChannelService,
   createAuthClientEventStore,
@@ -19,7 +21,7 @@ import {
   registerAuthIssuer,
   registerAuthIssuerAdmin,
 } from "@y-core/forge/auth/issuer";
-import type { AuthBackChannelService, AuthIssuerAdminStores, AuthIssuerStores } from "@y-core/forge/auth/issuer";
+import type { AuthBackChannelCall, AuthBackChannelService, AuthIssuerAdminStores, AuthIssuerStores } from "@y-core/forge/auth/issuer";
 import {
   createAuthGuards,
   createAuthPaths,
@@ -34,8 +36,9 @@ import {
   resolveAuth,
 } from "@y-core/forge/auth/web";
 import type { AuthBrand, AuthSecondFactorOffers, AuthWebOptions } from "@y-core/forge/auth/web";
+import { getAppContext } from "@y-core/forge/context";
 import type { AppContext } from "@y-core/forge/context";
-import { createLogger } from "@y-core/forge/logging";
+import { err } from "@y-core/forge/result";
 import { createAnonymousSession } from "@y-core/forge/session";
 import { createD1Client, createSchemaHealthCheck, sql } from "@y-core/forge/storage/db";
 
@@ -51,6 +54,7 @@ import {
   TOTP_SECRET_IDLE_MS,
 } from "../../app/config";
 import type { AppEnv, AppLogChannels, DevWiring } from "../../app/types";
+import { createAuthLogger } from "./logger";
 import { accountMap, adminMap, APPROVAL_PATH, authMap, issuerAdminMap, issuerMap } from "./routes";
 
 export interface AuthHost {
@@ -89,7 +93,7 @@ function createAuthPurge(offers: AuthSecondFactorOffers<AppEnv>, logChannels: Ap
   const factors = listAuthSecondFactorKinds(offers);
   return async (env, at) => {
     const db = openDb(env);
-    const logger = createLogger("auth", { channels: logChannels(env) });
+    const logger = createAuthLogger(logChannels, env);
     const stages = {
       "auth.purge.ephemera": () => purgeAuthEphemera(db, at),
       "auth.purge.totp": async () => purgeStaleTotpSecrets(db, at, { keys: await resolveAuthRing(env), idleForMs: TOTP_SECRET_IDLE_MS, factors }),
@@ -137,13 +141,28 @@ function issuerStores(c: AppContext<AppEnv>): AuthIssuerStores & Pick<AuthIssuer
   return { clients: createAuthClientStore(db), grants: createAuthClientGrantStore(db), codes: createAuthCodeStore(db) };
 }
 
+function closeUnderMaintenance(service: AuthBackChannelService<AppEnv>): AuthBackChannelService<AppEnv> {
+  type Call<T> = (input: unknown, call: AuthBackChannelCall<AppEnv>) => Promise<AuthBackChannelResult<T>>;
+  const gate =
+    <T>(method: Call<T>): Call<T> =>
+    async (input, call) =>
+      isUnderMaintenance(call.env) ? err("unavailable") : method(input, call);
+  return {
+    token: gate((input, call) => service.token(input, call)),
+    resolve: gate((input, call) => service.resolve(input, call)),
+    revoke: gate((input, call) => service.revoke(input, call)),
+    deletions: gate((input, call) => service.deletions(input, call)),
+    userExists: gate((input, call) => service.userExists(input, call)),
+  };
+}
+
 export function createAuthHost(wiring: Pick<DevWiring, "mail" | "passkeyRpId">, logChannels: AppLogChannels): AuthHost {
   const offers = secondFactorOffers(wiring.passkeyRpId);
   const resolveServices = createAuthRequestServices<AppEnv>({
     auth: { ring: resolveAuthRing },
     db: (c) => openDb(c.env),
     notifier: (c) => {
-      const logger = createLogger("auth", { channels: logChannels(c.env) });
+      const logger = createAuthLogger(logChannels, c.env);
       return createMailAuthNotifier(wiring.mail(c, logger), { logger });
     },
     defer: (c) => (work) => c.executionCtx.waitUntil(work),
@@ -190,10 +209,12 @@ export function createAuthHost(wiring: Pick<DevWiring, "mail" | "passkeyRpId">, 
     icon: CoreIcon,
     brand,
   });
+  const resolveIdentity = resolveAuth<AppEnv>({ services: resolveServices });
   const contributions: readonly MiddlewareContribution<AppEnv>[] = [
     {
       session: createAnonymousSession<AppEnv>({ ring: resolveCsrfRing, storage: "cookie" }),
-      globals: [resolveAuth<AppEnv>({ services: resolveServices })],
+      // An open route runs the rest of the chain under maintenance, and resolving an identity reads D1.
+      globals: [(context, next) => (isUnderMaintenance(getAppContext(context).env as AppEnv) ? next() : resolveIdentity(context, next))],
     },
     createAuthGuards<AppEnv>({
       routes: { auth: authMap, account: accountMap, admin: adminMap },
@@ -225,7 +246,8 @@ export function createAuthHost(wiring: Pick<DevWiring, "mail" | "passkeyRpId">, 
       registerAuthIssuer(app, issuerMap, { auth: options, stores: issuerStores, publicOrigin: (c) => configStore.get(c.env).site.url.origin });
       registerAuthIssuerAdmin(app, issuerAdminMap, { auth: options, stores: issuerAdminStores, icon: CoreIcon });
     },
-    backChannel: createAuthBackChannelService<AppEnv>({ db: openDb, services: resolveServices }),
+    // The request gate never sees an RPC call, so the back channel closes here (`docs/AUTH_HOST.md` §10).
+    backChannel: closeUnderMaintenance(createAuthBackChannelService<AppEnv>({ db: openDb, services: resolveServices })),
     healthChecks: createAuthHealthChecks(),
     purge: createAuthPurge(offers, logChannels),
   };

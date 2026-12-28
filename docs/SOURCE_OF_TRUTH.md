@@ -16,9 +16,9 @@ defers:
 | Binding and var types | `src/app/env.schema.ts`, generated from `wrangler.jsonc` by `forge cf gen env` |
 | Vars a deployment may leave unset | `config/env.config.ts` |
 | Secret declarations and the lifetimes a key rotation waits out | `src/app/secrets.ts` |
-| The config schema, canonical origin, site name, production CSP, origin allowlist, key rings, health-check access and rate-limit policies | `src/app/config.ts` |
+| The config schema, canonical origin, site name, production CSP, origin allowlist, key rings, health-check access, log redaction and rate-limit policies | `src/app/config.ts` |
 | The CSP additions, mail transport and passkey RP ID of each build, and the alias that selects them | `src/app/relax.dev.ts`, `src/app/relax.strict.ts`, `package.json` `imports` |
-| The global middleware chain and its log redaction | `src/app/middleware.ts` |
+| The global middleware chain, and what maintenance leaves open | `src/app/middleware.ts` |
 | The composition root, and the order of middleware, routes and assets | `src/worker.ts` |
 | The back channel's entrypoint export | `src/worker.ts` (`AuthBackChannel`) |
 | The auth host's mount: brand, session, second-factor offers, notifier and guard options | `src/auth/app/auth.ts` |
@@ -33,7 +33,7 @@ defers:
 | The database's schemas and their order, and where its seeds, migrations and snapshot live | `config/db.config.ts` |
 | The site's served pages, robots rules and zone allow-list | `config/site.config.ts` |
 | The asset build's inputs, outputs and public paths | `config/assets.config.ts`, `config/paths.ts` |
-| The production setup held outside this repository, the order of the first deployment, and how a commit is deployed after it | `docs/DEPLOYMENT.md` |
+| The production setup held outside this repository, the first deployment and each one after it, the backup schedule, retention and restore, and the maintenance steps | `docs/DEPLOYMENT.md` |
 | This host's rulings where forge leaves the choice to it, and its threat checklist | `docs/AUTH_HOST.md` |
 | What a relying app binds, names and registers, and how it runs beside this host | `docs/INTEGRATION.md` |
 

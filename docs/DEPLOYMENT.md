@@ -1,10 +1,13 @@
 ---
 title: Deployment
-description: "How auth-forge reaches production: the Workers Builds setup, the API token, the dashboard setup held outside this repository, the order of the first deployment, and how a commit is deployed after it."
+description: "How auth-forge reaches production and is kept safe there: the Workers Builds and dashboard setup, the first deployment and each one after it, the scheduled backup, and maintenance mode."
 defers:
   - node_modules/@y-core/forge/src/tooling/cf/README.md
   - node_modules/@y-core/forge/src/tooling/gate/README.md
   - node_modules/@y-core/forge/docs/CLOUDFLARE_TOOLING.md
+  - node_modules/@y-core/forge/docs/DATABASE_BACKUPS.md
+  - node_modules/@y-core/forge/src/tooling/db/README.md
+  - node_modules/@y-core/forge/src/app/README.md
   - docs/AUTH_HOST.md
   - docs/INTEGRATION.md
 ---
@@ -144,6 +147,7 @@ the workspace. Do not move `production` to the commit to deploy before step 9.
 9. In the workspace's checkout, deploy the latest commit with `git push origin main:production`. Watch the build under the Worker's
    Deployments tab, View build history, until it succeeds.
 10. Check the deployment, as §4 sets out, and claim the first administrator there.
+11. Schedule the backup, as §6a sets out, before anyone else signs up.
 
 **Deploy auth-forge before any relying app.** An app's deploy fails while the Worker its `AUTH` binding names does not exist. Registering an app is
 [`INTEGRATION.md`](./INTEGRATION.md#2-registering-an-app-as-a-client) §2.
@@ -179,9 +183,8 @@ bunx forge cf sync zone             # preview: every rule made by hand reads `ke
 bunx forge cf sync zone --commit
 ```
 
-1. Copy the new `database_id` into the top-level `D1_DATABASE_ID` var, which no command writes.
-2. Copy `wrangler.jsonc` from this checkout into the one that the agent workspace shares with the host. In the workspace, run
-   `bun run verify:commit`, then commit the file on `main`. Do not push it before §3d.
+Copy `wrangler.jsonc` from this checkout into the one that the agent workspace shares with the host. In the workspace, run
+`bun run verify:commit`, then commit the file on `main`. Do not push it before §3d.
 
 **These rows are expected before the first deployment.** `drift` for `preview_database_id` names the local placeholder, and no preview is deployed.
 `missing` marks each secret that §3c sets, and `unavailable` marks what the Worker or its builds do not have yet.
@@ -261,3 +264,60 @@ deploy stops at the migrate step. Reverse its schema change with a new migration
 
 **If the GitHub plan allows a branch ruleset on this repository, restrict who can push to `main` and `production`**, and block force
 pushes and deletion. The hook alone does not stop every push (`CLOUDFLARE_TOOLING.md` §2).
+
+## 6. Backups of the production database
+
+### 6a. Daily scheduled backup
+
+**A schedule outside the Worker shall run this command once a day**, as a CI schedule or a cron job on the host. The Worker's own cron trigger never
+does it (`DATABASE_BACKUPS.md` §3):
+
+```sh
+bunx forge db backup --target remote --keep 30 --yes
+```
+
+1. Give the schedule an API token of its own, with Account → D1 → Edit and Account → Workers R2 Storage → Edit on this account alone. Export it as
+   `CLOUDFLARE_API_TOKEN`, with `CLOUDFLARE_ACCOUNT_ID`.
+2. Run one backup at a time, because a prune can delete a dump that a slower run is still writing (`DATABASE_BACKUPS.md` §3b).
+3. Have the schedule report a non-zero exit. After a failure, run the command again.
+4. After the first run, check that `bunx forge db backup list --target remote` shows a complete dump.
+
+**`--keep 30` keeps the 30 newest complete dumps in `auth-forge-backups`**, about 30 days while only this schedule runs. A dump holds every
+account's address and session hash, so the bucket stays private, and a longer retention is a decision to record here.
+
+### 6b. Restoring the production database
+
+**Close the app first, as §7 sets out, so that nothing is written while the database moves.** Run every command on the host.
+
+**Then pause the deletion cron of every relying app, before any command below.** An account created after the restore point is gone from this host,
+so an app that pulls deletions could remove that person's rows (`DATABASE_BACKUPS.md` §4).
+
+| Case | Command |
+| --- | --- |
+| The point is within D1 Time Travel's window | `bunx forge db bookmark restore --target remote --bookmark <bookmark>`. The bookmark is in the dump's name, and in the `undo:` line that the migration printed |
+| The point is older, or the dump needs checking first | `bunx forge db restore --from <key> --target remote`, then `bunx forge db promote --target remote --restored <id>` |
+
+**The first rewrites the live database in place, and prints its undo.** The second leaves it untouched: promotion points the binding in
+`wrangler.jsonc` at the restored one, so commit the file and deploy it (§5). `DATABASE_BACKUPS.md` §4 owns the order and the checks.
+
+## 7. Upgrading behind maintenance mode
+
+**Close the app before an upgrade whose migration the running version cannot work with.** Relying apps close with it
+([`AUTH_HOST.md`](./AUTH_HOST.md#10-maintenance-closes-the-back-channel-too) §10), so tell their owners first. On the host:
+
+1. Close the app. `--until` only tells visitors when to retry, and the app stays closed past it:
+
+   ```sh
+   bunx forge cf maintenance on --remote --until 2027-01-31T18:00:00Z
+   curl -I https://auth-forge.com/auth/signin
+   ```
+
+2. Go on only when the `curl` line answers `503`. Then wait a minute, because work that started before the switch still runs to its end.
+3. Take a backup with `bunx forge db backup --target remote`.
+4. Deploy as §5 sets out. The push only starts the build, so watch it under the Worker's Deployments tab until it succeeds. **If the build fails,
+   leave the app closed**, because the migration may already have run.
+5. Check that `bunx forge cf secret status --remote` prints `ready`.
+6. Reopen with `bunx forge cf maintenance off --remote`. Then sign in once, and request the deep health check (§4), which was closed until now.
+
+**The switch works only on a deployed version that has this wiring**, and `on` cannot tell. The `curl` line is the check. Forge's `app` README,
+"Upgrading behind the maintenance page", holds the full runbook.

@@ -26,7 +26,7 @@ test.beforeAll(async () => {
     config: "./wrangler.jsonc",
     entry: "./tests/workerd/entry.ts",
     dev: true,
-    secrets: { TURNSTILE_SECRET_KEY: "workerd-turnstile-secret" },
+    secrets: { TURNSTILE_SECRET_KEY: "workerd-turnstile-secret", MAINTENANCE_MODE: "" },
   });
   origin = served.origin;
   hostname = new URL(origin).hostname;

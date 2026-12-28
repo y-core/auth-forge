@@ -13,8 +13,6 @@
     "AUTH_KEY_ACTIVE": "A",
     // The envelope sender of every sign-in mail: Cloudflare Email Service sends only from a domain onboarded in the account.
     "EMAIL_FROM": "no-reply@auth-forge.com",
-    // Restates `d1_databases`' `database_id`: a deployment sets both.
-    "D1_DATABASE_ID": "db_local",
   },
   "preview_urls": false,
   "routes": [{ "pattern": "auth-forge.com", "custom_domain": true }],
@@ -63,7 +61,7 @@
       "workers_dev": false,
       "preview_urls": false,
       "routes": [],
-      "vars": { "APP_KEY_ACTIVE": "A", "AUTH_KEY_ACTIVE": "A", "EMAIL_FROM": "hello@yourdomain.com", "D1_DATABASE_ID": "db_local" },
+      "vars": { "APP_KEY_ACTIVE": "A", "AUTH_KEY_ACTIVE": "A", "EMAIL_FROM": "hello@yourdomain.com" },
       "secrets": {
         "required": [
           "APP_KEY_A",
@@ -75,6 +73,7 @@
           "HEALTH_SECRET",
           "ADMIN_APPROVAL_CODE",
           "DEV_MAILBOX_TOKEN",
+          "MAINTENANCE_MODE",
         ],
       },
       "d1_databases": [
@@ -99,7 +98,7 @@
       "workers_dev": false,
       "preview_urls": false,
       "routes": [],
-      "vars": { "APP_KEY_ACTIVE": "A", "AUTH_KEY_ACTIVE": "A", "EMAIL_FROM": "hello@yourdomain.com", "D1_DATABASE_ID": "db_local" },
+      "vars": { "APP_KEY_ACTIVE": "A", "AUTH_KEY_ACTIVE": "A", "EMAIL_FROM": "hello@yourdomain.com" },
       "secrets": {
         "required": [
           "APP_KEY_A",
@@ -111,6 +110,7 @@
           "HEALTH_SECRET",
           "ADMIN_APPROVAL_CODE",
           "DEV_MAILBOX_TOKEN",
+          "MAINTENANCE_MODE",
         ],
       },
       "d1_databases": [

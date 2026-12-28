@@ -90,8 +90,11 @@ dev README, "The dev mailbox").
 `.forge/secrets/provided.json` sets `DEV_MAILBOX_TOKEN`.
 
 **Email Service's "Email preview" shall stay off for `auth-forge.com`.** It stores each sent message, code and link included, for anyone who can
-read the account's dashboard. No test can see the setting, so the operator turns it off ([`DEPLOYMENT.md`](./DEPLOYMENT.md#2b-mail-domain-and-recipients)
-§2b).
+read the account's dashboard. No test can see the setting, so the operator turns it off
+([`DEPLOYMENT.md`](./DEPLOYMENT.md#2b-mail-domain-and-recipients) §2b).
+
+**The auth logger shall mask what the request logger masks, except the key `code`.** In its records `code` is the mail provider's error code, which
+an operator needs to see why no mail arrived. `src/app/config.ts` holds both policies, and `tests/unit/log-redaction.test.ts` asserts them.
 
 **No log shall capture a request's `Cookie` header.** Under cookie storage it carries the session token and the address a visitor typed (§1).
 
@@ -161,3 +164,15 @@ twice: its slots give the browser set 8788, and `apps-testing-ephemeral-port` gi
 | --- | --- |
 | A port fixed before the run | `enableLocalOrigins` takes each origin with an explicit port. The relying fixture's committed `env.test` names auth-forge's origin, port included, as its `AUTH_ISSUER`, so a port the OS picks at start cannot match it. `tests/browser/origin.browser.ts` fails the run when the two disagree. |
 | A port outside the slots | `.forge/settings.json` is each developer's own and may put the tests profile on a slot, and `forge cf dev` refuses to start the dev and tests profiles on one port. `playwright.config.ts` therefore passes each Worker its own `--port`. |
+
+## 10. Maintenance closes the back channel too
+
+**While `MAINTENANCE_MODE` is set, only `GET /api/health` and the static assets shall answer.** Every other route answers `503`, the hourly purge is
+skipped, and every `AuthBackChannel` method answers `unavailable`. An open route resolves no identity, so a signed-in cookie
+reads no session. No work that starts after the switch reads or writes D1. Work already running finishes first.
+
+**The cost is that relying apps close with this host.** A relying app answers `503` to a signed-in person once its cached session lapses, and keeps
+its rows (`AUTH_CENTRAL.md` §6, §7). An open back channel would keep those people signed in, but could redeem a code or write a session halfway
+through a migration.
+
+`tests/seam/maintenance.test.ts` asserts each half. [`DEPLOYMENT.md`](./DEPLOYMENT.md#7-upgrading-behind-maintenance-mode) §7 holds the commands.

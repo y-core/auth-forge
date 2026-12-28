@@ -38,7 +38,6 @@ export const EnvSchema = v.object({
   APP_KEY_ACTIVE: v.string(),
   AUTH_KEY_ACTIVE: v.string(),
   EMAIL_FROM: v.string(),
-  D1_DATABASE_ID: v.string(),
   APP_KEY_A: v.string(),
   APP_KEY_B: v.string(),
   AUTH_KEY_A: v.string(),
@@ -48,7 +47,7 @@ export const EnvSchema = v.object({
   HEALTH_SECRET: v.string(),
   ADMIN_APPROVAL_CODE: v.optional(v.string()),
   DEV_MAILBOX_TOKEN: v.optional(v.string()),
-  SITE_INDEXABLE: v.optional(v.string()),
+  MAINTENANCE_MODE: v.optional(v.string()),
   SITE_ORIGIN: v.optional(v.string()),
 });
 

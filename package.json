@@ -12,6 +12,8 @@
   "packageManager": "bun@1.5.0",
   "scripts": {
     "build:assets": "forge assets build all --minify --root . --config config/assets.config.ts --out .forge/assets.ts",
+    "cf:status": "forge cf sync",
+    "cf:sync": "forge cf sync --commit",
     "db:backup": "forge db backup",
     "db:compose": "forge db migrate compose",
     "db:lint": "forge db lint",
@@ -48,9 +50,6 @@
     "sharp": "^0.35.5",
     "tailwindcss": "^4.3.5",
     "wrangler": "^4.176.0"
-  },
-  "overrides": {
-    "ws": "^8.20.1"
   },
   "engines": {
     "bun": ">=1.5.0"

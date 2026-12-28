@@ -2,6 +2,7 @@ import { importAuthKeyRing } from "@y-core/forge/auth";
 import { createConfig, createEnvRef } from "@y-core/forge/config";
 import { importKeyRing } from "@y-core/forge/crypto/keyring";
 import type { KeyRingResolver } from "@y-core/forge/crypto/keyring";
+import { defineLogRedaction } from "@y-core/forge/logging";
 import type { OriginProtectionOptions, RateLimitOptions, SecurityHeadersOptions } from "@y-core/forge/security";
 import { BaseUrlConfigSchema, createSharedSecretCheck, deriveRouteKeySuffix, nonceKey, TURNSTILE_CSP } from "@y-core/forge/security";
 import { v } from "@y-core/forge/validation";
@@ -33,10 +34,6 @@ const AppConfigSchema = v.object({
     // Never default this to a placeholder host: `allowedOrigins` derives from it, so the wrong one
     // 403s every mutation with the misconfiguration invisible.
     url: v.pipe(v.optional(v.string(), SITE_ORIGIN), BaseUrlConfigSchema),
-    indexable: v.pipe(
-      v.unknown(),
-      v.transform((flag): boolean => flag === "true"),
-    ),
     name: v.pipe(v.string(), v.minLength(1)),
   }),
   security: v.object({
@@ -50,12 +47,19 @@ const AppConfigSchema = v.object({
 });
 
 export const appConfig = {
-  site: { url: createEnvRef("SITE_ORIGIN"), indexable: createEnvRef("SITE_INDEXABLE"), name: "Auth forge" },
+  site: { url: createEnvRef("SITE_ORIGIN"), name: "Auth forge" },
   security: { appKey, authKey, healthSecret, approvalCode, devMailboxToken },
   mail: { from: createEnvRef("EMAIL_FROM") },
 };
 
 export const configStore = createConfig(appConfig, AppConfigSchema);
+
+const PERSONAL_LOG_KEYS = ["name", "phone", "message", "sentto", "recipient", "connectingip"];
+
+export const requestLogRedaction = defineLogRedaction({ also: [...PERSONAL_LOG_KEYS, "code"] });
+
+/** Leaves `code` readable (`docs/AUTH_HOST.md` §5). */
+export const authLogRedaction = defineLogRedaction({ also: PERSONAL_LOG_KEYS });
 
 export const originPolicy: OriginProtectionOptions<AppEnv> = { allowedOrigins: (c) => configStore.get(c.env).site.url.allowedOrigins };
 

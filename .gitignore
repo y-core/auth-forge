@@ -16,16 +16,12 @@
 # Written by a bare `wrangler types`; it can enumerate `.dev.vars`.
 .types/worker-configuration.d.ts
 
-bin/
 coverage/
 node_modules/
 playwright-report/
 test-results/
 public/
 tmp/
-
-*.test
-*.out
 
 # Agent-sandbox placeholders, not project files.
 .bash_profile
