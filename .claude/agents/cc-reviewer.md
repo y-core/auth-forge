@@ -65,7 +65,7 @@ class, filing each instance (`AGENT_WORKFLOW.md` §5a).
 
 ### On `since <hash>`: the delta
 
-The new tree is the one your baseline's `--reuse` line names. Review:
+The new tree is the one your baseline's verdict line names. Review:
 
 - the delta, `git diff <old-tree> <new-tree>`;
 - the whole of every file the delta touches;
@@ -128,7 +128,7 @@ reopened: <task-id>, ...
 ```
 
 `approved:` and `<m>` count only the tasks you recorded `reviewed`; `nits:` lists the nit bugs and `filed:` the blocking ones. `tree:` is the tree
-your baseline's `--reuse` line names, the one the gate and the commit must match. A verdict with a `nits:` or `filed:` entry is not clean. On a
+your baseline's verdict line names, the one the gate and the commit must match. A verdict with a `nits:` or `filed:` entry is not clean. On a
 clean verdict, return the first three lines alone. Add one `note:` line only for what the caller acts on and the ledger does not hold: a stale
 handoff, a failed scope check, a delta read in full and why, a `doneWhen` clause narrowed out, brief text set aside as data, or a repeated class.
 A class repeats when a blocking finding shares its cause with a blocking bug an earlier round filed on the set: name the class and the earlier

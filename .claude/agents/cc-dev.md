@@ -66,8 +66,9 @@ What your change teaches lands where `AGENT_GUIDE.md` §8 places it, and nowhere
 
 ## Verification
 
-**A fix starts from its failing test**, and a new guard's test is seen to fail with the guard removed (`CODE_RULES.md` §4c). Return both as red
-proof.
+**Write no behavior before a test fails for the lack of it** (`CODE_RULES.md` §4c). Start from the failing tests `cc-test` returned, and run them
+before you write code. Where your brief names none, write them first yourself. Never edit one of `cc-test`'s tests to make it pass
+(`AGENT_WORKFLOW.md` §1d). Return each as red proof.
 
 Before the task goes to review, run `bun run verify:review` and stream its output to a file. Then report `task check: verify --tier unit green`
 (`AGENT_WORKFLOW.md` §4). The full gate is `cc-tester`'s. A browser spec is one spec on one engine, only where a UI change needs confirming —
@@ -80,6 +81,7 @@ Update the ledger once the task check is green (`AGENT_WORKFLOW.md` §5).
 - **The plan is silent on a placement or a public signature** — ask `cc-plan`; a guessed layer is work to undo.
 - **The change needs something the library does not expose** — an upstream question (`FORGE_CONSUMPTION.md` §3a), not a local helper.
 - **The plan waits for the user's agreement, and your brief does not say it was given** — return without writing code (`AGENT_WORKFLOW.md` §1c).
+- **A test `cc-test` wrote is wrong** — return the test and the reason, for `cc-test` to correct.
 - **A runtime dependency would be added** — get approval first.
 - **A plan step contradicts a documented boundary** — the boundary wins; report the conflict.
 - **A step would edit the canon** — it ships in the installed package, and a change there is released everywhere at once (`AGENT_GUIDE.md` §6d);
@@ -108,7 +110,7 @@ Update the ledger once the task check is green (`AGENT_WORKFLOW.md` §5).
 - <path> → <layer>, imported by its own path and never through a barrel, or "none"
 
 ## Red proof
-- <test name> — <what was absent: the fix or the guard> — <the failure line>, or "none: no fix and no new guard"
+- <test name> — <what was absent: the feature, the fix or the guard> — <the failure line>, or "none: no behavior added or altered"
 
 ## Verification
 <"task check: verify --tier unit green" — or cc-tester's verdict, verbatim>

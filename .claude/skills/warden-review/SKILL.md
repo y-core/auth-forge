@@ -32,12 +32,12 @@ Take the scope from the request. Default to the **uncommitted working tree** whe
 
 1. **Reach the rules.** Read `CODE_REVIEW.md` for your repository's kind (`AGENT_GUIDE.md` §1 says where the canon lives). The section
    numbers below are that document's own.
-2. **Establish a green baseline first** (§1a). Before you read anything, run the `unit` tier with `--reuse` (`AGENT_WORKFLOW.md` §4) on the tree
+2. **Establish a green baseline first** (§1a). Before you read anything, run the `unit` tier (`AGENT_WORKFLOW.md` §4) on the tree
    under review. For `uncommitted`, and for `HEAD~<n>..HEAD` on a clean checkout (`git status --short` prints nothing), that tree is the checkout
    itself (`AGENT_WORKFLOW.md` §5b); for any other commit, range or branch, the baseline speaks for the checkout, not the reviewed commits, and the
-   report says so. The baseline keeps a pre-existing failure from being attributed to the change. Start it yourself: `--reuse` answers only from a
-   receipt the gate wrote for these exact bytes, never from a report that a check was green (`AGENT_WORKFLOW.md` §4, `TESTING.md` §6). The full gate
-   is not part of a review.
+   report says so. The baseline keeps a pre-existing failure from being attributed to the change. Start it yourself, and never take a
+   report that a check was green in its place: it skips a step only where the gate saw it pass on these exact bytes (`AGENT_WORKFLOW.md` §4,
+   `TESTING.md` §6). The full gate is not part of a review.
 3. **Work the tiers in order.** §3a is gated. §3b is one `warden check` run over the scope (`--diff <ref>` or `--files <a,b>`, with `--root` when
    the tree under review is not the current directory); read each hit against the triage it carries. §3c is judgment. Do not re-inspect by
    hand a rule the gate already proves.

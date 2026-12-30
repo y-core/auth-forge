@@ -32,8 +32,9 @@ excerpt, and the exit code is the verdict. Run any cross-cutting suite the calle
   failing step on its summary line; quote that.
 - **A scoped run is reported as scoped.** A scoped green is never a green gate.
 - **`verify:commit` runs no browser spec**, so its verdict never says a page works in a browser.
-- **Name the tree you gated.** After a green run, `bun run verify:review --reuse` prints `reused the passing runtime run of tree <hash>`; that
-  hash goes in your verdict, never in the ledger, so the session can match it to the reviewed tree (`AGENT_WORKFLOW.md` §5a).
+- **Name the tree you gated.** After a green run, `bun run verify:commit` without `--json` repeats no passed step and ends its verdict line
+  `— tree <hash>`; that hash goes in your verdict, never in the ledger, so the session can match it to the reviewed tree (`AGENT_WORKFLOW.md`
+  §5a).
 
 ## Failure routing
 

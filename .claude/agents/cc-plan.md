@@ -49,7 +49,7 @@ A probe that grows into the feature is the uncertainty, and belongs in the plan.
   `## Context`. A step that deletes a claim names the test that receives it (`CODE_RULES.md` §5e).
 - **Plan what was asked, at its size.** An improvement you noticed goes to `## Open questions`, a concern about the request to `## Context`, and
   the assumption you proceed under to `## Acceptance`. A part you cannot plan is named (`AGENT_WORKFLOW.md` §1a).
-- Plan the tests with the implementation, as a section `cc-test` can act on.
+- Plan the tests as the first work after the types: `cc-test` writes them from your plan, before `cc-dev` writes code (`AGENT_WORKFLOW.md` §1d).
 - **Write each acceptance criterion as an observable result, and name the check in this repository that reports it**: the session writes the
   criteria into the task's `doneWhen`. Say whether the change waits for the user's agreement (`AGENT_WORKFLOW.md` §1c).
 - **List the abuse cases** of a change that touches untrusted input, auth, sessions, secrets, deletion or a cost the input drives. For a limit or a
@@ -58,11 +58,11 @@ A probe that grows into the feature is the uncertainty, and belongs in the plan.
 
 ## Sequence and errors
 
-Model → service → controller → view → route → middleware in `BOUNDARIES.md` §2c's order → tests through the composition root (`cc-test`) → the
-`unit` task check (`APP_ARCHITECTURE.md` §5a).
+Types → failing tests (`cc-test`) → implement model → service → controller → view → route → middleware in `BOUNDARIES.md` §2c's order → the `unit`
+task check (`APP_ARCHITECTURE.md` §5a). The tests drive the composition root.
 
 Do not reorder it: the first steps exist to prevent work that would otherwise be undone. Each task closes on the task check, `verify:review`, which
-`cc-dev` and `cc-test` run; the full gate goes to `cc-tester` before the user approves a commit (`AGENT_WORKFLOW.md` §4). **A wave groups changes
+`cc-dev` runs; the full gate goes to `cc-tester` before the user approves a commit (`AGENT_WORKFLOW.md` §4). **A wave groups changes
 for review**: put the changes that belong together in one wave, small enough to review whole. One handoff is in the checkout at a time
 (`AGENT_WORKFLOW.md` §4b).
 
@@ -126,8 +126,10 @@ For a limit or sanitizer, why the approach is complete.
 Or "none", with the reason.
 
 ## Test plan
-What cc-test must verify: happy path, every failure case, and both directions
-of any security-sensitive guard.
+Each test cc-test writes first: its name, its input, the expected outcome, and
+the failure it shows before the code exists. Cover the happy path, every failure
+case, and both directions of any security-sensitive guard.
+Or "none: no behavior added or altered".
 
 ## Gate obligations
 What the change newly comes under: a co-located test per new source file, an

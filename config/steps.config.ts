@@ -35,6 +35,11 @@ export const stepsConfig = defineStepsConfig({
         warden: true,
         browser: true,
         workerd: true,
+        jsx: false,
+        importBoundary: false,
+        vendorDir: false,
+        contrast: false,
+        integration: false,
         markdown: {
           sources: ["docs", "CLAUDE.md", "AGENTS.md"],
           // 148 is `.oxfmtrc.json`'s `printWidth`.
@@ -51,7 +56,7 @@ export const stepsConfig = defineStepsConfig({
       }),
       {
         static: [createCommentBudgetStep({ root, sources: ["src", "config", "tests", "playwright.config.ts", ".types"], coverTracked: true })],
-        scheduled: [createCrossEngineStep()],
+        push: [createCrossEngineStep()],
       },
     ),
     createWardenAppSteps({ root, packageName: pkg.name, decisionsDir: "docs" }),
