@@ -3,6 +3,7 @@ import {
   createCloudflareWorkerSteps,
   createCommentBudgetStep,
   createCrossEngineStep,
+  DEFAULT_QUERY_BUDGET_MODULE,
   DEFAULT_STEPS_CONFIG,
   defineStepsConfig,
   mergeTiers,
@@ -40,6 +41,7 @@ export const stepsConfig = defineStepsConfig({
         vendorDir: false,
         contrast: false,
         integration: false,
+        queryBudget: true,
         markdown: {
           sources: ["docs", "CLAUDE.md", "AGENTS.md"],
           // 148 is `.oxfmtrc.json`'s `printWidth`.
@@ -49,7 +51,13 @@ export const stepsConfig = defineStepsConfig({
         reachableFiles: {
           // `forge db types` writes the tables module, so a marker in it would be overwritten.
           sources: [...SOURCES, "!config/db/tables.ts"],
-          appModules: [DEFAULT_STEPS_CONFIG, "config/db.config.ts", "config/env.config.ts", "config/detector-excludes.config.ts"],
+          appModules: [
+            DEFAULT_STEPS_CONFIG,
+            DEFAULT_QUERY_BUDGET_MODULE,
+            "config/db.config.ts",
+            "config/env.config.ts",
+            "config/detector-excludes.config.ts",
+          ],
           listEntries: () => (assetsConfig.js?.bundles ?? []).map((bundle) => bundle.entry),
         },
         design: { stylesheet: "src/assets/tailwind.css", cssDir: "src/assets" },

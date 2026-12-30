@@ -108,6 +108,9 @@ against the clock. What each call deletes, and how long it keeps a row, is in th
 **A failed purge shall not stop the ones after it.** Each deletes rows of its own, so one fault would otherwise hold back every later deletion.
 `tests/seam/worker.test.ts` › `scheduled` asserts it.
 
+**The purge shall hold to a query budget**, so that an hourly run stays cheap as live rows accumulate. `tests/query-budget.ts` declares it, with the
+reason for each allowance, and the gate's `db:queries` step measures it.
+
 **The authenticator-app purge shall use an idle period of 90 days**, set as `TOTP_SECRET_IDLE_MS` in `src/app/config.ts`. It is allowed only because
 the authenticator app is mandatory (§7), so an owner whose secret is dropped is sent to re-enroll.
 

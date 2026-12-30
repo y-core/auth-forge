@@ -28,6 +28,7 @@ defers:
 | The browser entry the client bundle builds from | `src/client/main.ts` |
 | The gate's steps and tiers | `config/steps.config.ts` |
 | The paths each `warden check` rule skips, with the reason | `config/detector-excludes.config.ts` |
+| What the hourly purge and the database health check may cost in D1 queries, and the reason for each allowance | `tests/query-budget.ts` |
 | Runtime-module fakes for the test runner | `tests/cloudflare-workers.ts`, `bunfig.toml` |
 | Which suite covers each `TESTING.md` §5a guard row on each guard group and secret-guarded route, and which rows none covers | `docs/GUARD_COVERAGE.md` |
 | The database's schemas and their order, and where its seeds, migrations and snapshot live | `config/db.config.ts` |
